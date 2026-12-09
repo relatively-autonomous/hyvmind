@@ -1,6 +1,19 @@
 // ---------------------------------------------------------------------------
-// Markdown insertion helpers for context menu actions
+// Markdown insertion helpers for context menu / toolbar actions
 // ---------------------------------------------------------------------------
+
+export interface InsertResult {
+  newContent: string;
+  newStart?: number;
+  newEnd?: number;
+  newCursor?: number;
+}
+
+export type InsertTransform = (
+  content: string,
+  start: number,
+  end: number,
+) => InsertResult;
 
 /**
  * Wrap selected text with prefix/suffix, or insert both at cursor if no
@@ -12,7 +25,7 @@ export function wrapSelection(
   end: number,
   prefix: string,
   suffix: string,
-): { newContent: string; newStart: number; newEnd: number } {
+): InsertResult {
   const before = content.slice(0, start);
   const selected = content.slice(start, end);
   const after = content.slice(end);
@@ -34,7 +47,7 @@ export function insertAtCursor(
   insert: string,
   before?: string,
   after?: string,
-): { newContent: string; newCursor: number } {
+): InsertResult {
   const head = content.slice(0, position);
   const tail = content.slice(position);
   const prefix = before ?? "";
@@ -46,14 +59,25 @@ export function insertAtCursor(
   };
 }
 
-/** Returns a 3-column × 3-row markdown table template. */
-export function generateTable(): string {
-  return [
-    "| Column 1 | Column 2 | Column 3 |",
-    "| -------- | -------- | -------- |",
-    "| Cell     | Cell     | Cell     |",
-    "| Cell     | Cell     | Cell     |",
-  ].join("\n");
+/**
+ * Returns a markdown table template with aligned columns.
+ * `cols` is the number of columns, `rows` the total number of rows including
+ * the header row. Defaults preserve the original 3×3 template.
+ */
+export function generateTable(cols = 3, rows = 3): string {
+  const safeCols = Math.max(1, Math.min(cols, 8));
+  const safeRows = Math.max(2, Math.min(rows, 20));
+  const header = Array.from({ length: safeCols }, (_, i) => `Column ${i + 1}`);
+  const body = Array.from({ length: safeRows - 1 }, () =>
+    Array.from({ length: safeCols }, () => "Cell"),
+  );
+  const widths = header.map((cell, col) =>
+    Math.max(3, cell.length, ...body.map((row) => row[col].length)),
+  );
+  const formatRow = (cells: string[]) =>
+    `| ${cells.map((cell, col) => cell.padEnd(widths[col])).join(" | ")} |`;
+  const separator = `| ${widths.map((width) => "-".repeat(width)).join(" | ")} |`;
+  return [formatRow(header), separator, ...body.map(formatRow)].join("\n");
 }
 
 /**

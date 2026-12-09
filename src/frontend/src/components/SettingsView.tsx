@@ -464,10 +464,10 @@ ${SAMPLE_PROMPT}`;
 
       <div className="flex flex-1 min-h-0">
         <div className="flex-1 overflow-y-auto">
-          <div className="max-w-2xl mx-auto px-8 py-10 space-y-10">
+          <div className="max-w-3xl mx-auto px-6 py-6 space-y-6 [&_button]:text-xs">
             {!selectedSection && (
               <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
-                <p className="text-sm text-muted-foreground/40">
+                <p className="text-xs text-muted-foreground/40">
                   select a section from the sidebar
                 </p>
               </div>
@@ -476,13 +476,13 @@ ${SAMPLE_PROMPT}`;
             {selectedSection === "settings-appearance" && (
               <section
                 id="settings-appearance"
-                className="space-y-5"
+                className="space-y-4"
                 data-ocid="settings.appearance.section"
               >
-                <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-5">
+                <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-4">
                   {/* Theme */}
                   <div>
-                    <Label className="mb-1 block text-sm font-medium">
+                    <Label className="mb-1 block text-xs font-medium">
                       Theme
                     </Label>
                     <Select
@@ -490,7 +490,7 @@ ${SAMPLE_PROMPT}`;
                       onValueChange={handleThemeChange}
                     >
                       <SelectTrigger
-                        className="w-full font-mono text-sm"
+                        className="h-8 w-full font-mono text-xs"
                         data-ocid="settings.theme_select"
                       >
                         <SelectValue placeholder="Select theme" />
@@ -500,7 +500,7 @@ ${SAMPLE_PROMPT}`;
                           <SelectItem
                             key={slug}
                             value={slug}
-                            className="text-sm"
+                            className="text-xs"
                           >
                             {THEME_DISPLAY_NAMES[slug] ?? slug}
                           </SelectItem>
@@ -513,12 +513,12 @@ ${SAMPLE_PROMPT}`;
 
                   {/* Font Pairing */}
                   <div>
-                    <Label className="mb-1 block text-sm font-medium">
+                    <Label className="mb-1 block text-xs font-medium">
                       Font Pairing
                     </Label>
                     <Select value={fontPairing} onValueChange={setFontPairing}>
                       <SelectTrigger
-                        className="w-full font-mono text-sm"
+                        className="h-8 w-full font-mono text-xs"
                         data-ocid="settings.font-pairing.select"
                       >
                         <SelectValue placeholder="Select font pairing" />
@@ -528,7 +528,7 @@ ${SAMPLE_PROMPT}`;
                           <SelectItem
                             key={p.id}
                             value={p.id}
-                            className="text-sm"
+                            className="text-xs"
                           >
                             {p.name}
                           </SelectItem>
@@ -541,7 +541,7 @@ ${SAMPLE_PROMPT}`;
 
                   {/* Font Size */}
                   <div>
-                    <Label className="mb-3 block text-sm font-medium">
+                    <Label className="mb-3 block text-xs font-medium">
                       Font Size
                     </Label>
                     <div className="flex gap-3">
@@ -577,14 +577,17 @@ ${SAMPLE_PROMPT}`;
             {selectedSection === "settings-profile" && (
               <section
                 id="settings-profile"
-                className="space-y-5"
+                className="space-y-4"
                 data-ocid="settings.profile.section"
               >
                 <div className="space-y-3">
                   <div className="space-y-2">
-                    <Label htmlFor="settings-profileName">Profile Name</Label>
+                    <Label htmlFor="settings-profileName" className="text-xs">
+                      Profile Name
+                    </Label>
                     <Input
                       id="settings-profileName"
+                      className="h-8 text-xs"
                       value={profileName}
                       onChange={(e) => setProfileName(e.target.value)}
                       placeholder="Enter your profile name"
@@ -594,9 +597,12 @@ ${SAMPLE_PROMPT}`;
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="settings-socialUrl">Social URL</Label>
+                    <Label htmlFor="settings-socialUrl" className="text-xs">
+                      Social URL
+                    </Label>
                     <Input
                       id="settings-socialUrl"
+                      className="h-8 text-xs"
                       value={socialUrl}
                       onChange={(e) => setSocialUrl(e.target.value)}
                       placeholder="https://example.com/@you"
@@ -606,9 +612,12 @@ ${SAMPLE_PROMPT}`;
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="settings-affiliation">Affiliation</Label>
+                    <Label htmlFor="settings-affiliation" className="text-xs">
+                      Affiliation
+                    </Label>
                     <Input
                       id="settings-affiliation"
+                      className="h-8 text-xs"
                       value={affiliation}
                       onChange={(e) => setAffiliation(e.target.value)}
                       placeholder="e.g. current institution, organisation, independent"
@@ -618,9 +627,12 @@ ${SAMPLE_PROMPT}`;
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="settings-identifier">Identifier</Label>
+                    <Label htmlFor="settings-identifier" className="text-xs">
+                      Identifier
+                    </Label>
                     <Input
                       id="settings-identifier"
+                      className="h-8 text-xs"
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
                       placeholder="e.g. orcid id, work email, roll number"
@@ -661,10 +673,10 @@ ${SAMPLE_PROMPT}`;
             {selectedSection === "settings-obsidian" && (
               <section
                 id="settings-obsidian"
-                className="space-y-5"
+                className="space-y-4"
                 data-ocid="settings.plugin_binding.section"
               >
-                <p className="text-sm text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Download and install 'Hyvmind Uploader' from Obsidian's
                   Community Plugins, or click{" "}
                   <a
@@ -678,16 +690,16 @@ ${SAMPLE_PROMPT}`;
                   .
                 </p>
 
-                <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-5">
+                <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-4">
                   {/* Principal ID subsection */}
                   <div className="space-y-2">
-                    <p className="text-sm font-medium">Your Principal ID</p>
+                    <p className="text-xs font-medium">Your Principal ID</p>
                     <p className="text-xs text-muted-foreground">
                       Copy this into the Obsidian plugin so it can request
                       binding.
                     </p>
                     {pluginSectionLoading && !myPrincipal ? (
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Loading...
                       </div>
@@ -722,12 +734,12 @@ ${SAMPLE_PROMPT}`;
 
                   {/* Binding status indicator */}
                   <div className="space-y-1">
-                    <p className="text-sm font-medium">Binding Status</p>
+                    <p className="text-xs font-medium">Binding Status</p>
                     {pluginSectionLoading ? (
                       <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                     ) : pluginBound ? (
                       <p
-                        className="text-sm font-medium"
+                        className="text-xs font-medium"
                         style={{ color: "oklch(0.55 0.15 145)" }}
                         data-ocid="settings.plugin_binding.status_bound"
                       >
@@ -735,7 +747,7 @@ ${SAMPLE_PROMPT}`;
                       </p>
                     ) : (
                       <p
-                        className="text-sm text-muted-foreground"
+                        className="text-xs text-muted-foreground"
                         data-ocid="settings.plugin_binding.status_unbound"
                       >
                         No plugin bound
@@ -745,17 +757,17 @@ ${SAMPLE_PROMPT}`;
 
                   {/* Pending bindings subsection */}
                   <div className="space-y-2">
-                    <p className="text-sm font-medium">
+                    <p className="text-xs font-medium">
                       Pending Plugin Requests
                     </p>
                     {pluginSectionLoading ? (
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Loading...
                       </div>
                     ) : pendingBindings.length === 0 ? (
                       <p
-                        className="text-sm text-muted-foreground"
+                        className="text-xs text-muted-foreground"
                         data-ocid="settings.plugin_binding.pending.empty_state"
                       >
                         (no pending requests)
@@ -798,15 +810,15 @@ ${SAMPLE_PROMPT}`;
 
                   {/* Bound plugin keys subsection */}
                   <div className="space-y-2">
-                    <p className="text-sm font-medium">Bound Plugin Keys</p>
+                    <p className="text-xs font-medium">Bound Plugin Keys</p>
                     {pluginSectionLoading ? (
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Loading...
                       </div>
                     ) : boundPluginKeys.length === 0 ? (
                       <p
-                        className="text-sm text-muted-foreground"
+                        className="text-xs text-muted-foreground"
                         data-ocid="settings.plugin_binding.bound.empty_state"
                       >
                         (no bound plugins)
@@ -885,18 +897,18 @@ ${SAMPLE_PROMPT}`;
             {selectedSection === "settings-linked-accounts" && (
               <section
                 id="settings-linked-accounts"
-                className="space-y-5"
+                className="space-y-4"
                 data-ocid="settings.linked_accounts.section"
               >
-                <p className="text-sm text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Connect your accounts so contributions made from xyz are
                   attributed to you. xyz decides who may extend which nodes;
                   this app only checks that the structure is valid.
                 </p>
 
-                <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-5">
+                <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-4">
                   {myLinkLoading ? (
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <Loader2 className="h-4 w-4 animate-spin" />
                       Loading...
                     </div>
@@ -904,7 +916,7 @@ ${SAMPLE_PROMPT}`;
                     <>
                       <div className="space-y-2">
                         <p
-                          className="text-sm font-medium"
+                          className="text-xs font-medium"
                           style={{ color: "oklch(0.55 0.15 145)" }}
                           data-ocid="settings.linked_accounts.status_linked"
                         >
@@ -998,7 +1010,7 @@ ${SAMPLE_PROMPT}`;
                   ) : linkCode ? (
                     <>
                       <div className="space-y-2">
-                        <p className="text-sm font-medium">
+                        <p className="text-xs font-medium">
                           Enter this code at hyvmind.xyz
                         </p>
                         <p className="text-xs text-muted-foreground">
@@ -1007,7 +1019,7 @@ ${SAMPLE_PROMPT}`;
                         </p>
                         <div className="flex items-center gap-2 flex-wrap">
                           <code
-                            className="font-mono text-lg tracking-widest bg-muted px-3 py-2 rounded"
+                            className="font-mono text-base tracking-widest bg-muted px-3 py-2 rounded"
                             data-ocid="settings.linked_accounts.code"
                           >
                             {formatLinkCode(linkCode)}
@@ -1055,7 +1067,7 @@ ${SAMPLE_PROMPT}`;
                   ) : (
                     <>
                       <p
-                        className="text-sm text-muted-foreground"
+                        className="text-xs text-muted-foreground"
                         data-ocid="settings.linked_accounts.status_unlinked"
                       >
                         No hyvmind.xyz account linked.
@@ -1090,14 +1102,14 @@ ${SAMPLE_PROMPT}`;
                 className="space-y-4"
                 data-ocid="settings.wallet.section"
               >
-                <p className="text-sm text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Manage your Buzz and Trust balances.
                 </p>
                 <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <div className="space-y-1">
                       <p
-                        className="text-sm font-medium"
+                        className="text-xs font-medium"
                         data-ocid="settings.wallet.buzz_balance"
                       >
                         {buzzBalance !== undefined
@@ -1106,7 +1118,7 @@ ${SAMPLE_PROMPT}`;
                         <span className="text-muted-foreground">Buzz</span>
                       </p>
                       <p
-                        className="text-sm text-muted-foreground"
+                        className="text-xs text-muted-foreground"
                         data-ocid="settings.wallet.trust_balance"
                       >
                         {trustBalance !== undefined
@@ -1154,15 +1166,15 @@ ${SAMPLE_PROMPT}`;
             {selectedSection === "settings-skills" && (
               <section
                 id="settings-skills"
-                className="space-y-5"
+                className="space-y-4"
                 data-ocid="settings.skills.section"
               >
-                <p className="text-sm text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Give your AI agent access to Hyvmind's knowledge graphs.
                 </p>
 
                 <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-4">
-                  <p className="text-sm font-medium">What this is</p>
+                  <p className="text-xs font-medium">What this is</p>
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     The Hyvmind graph API is a public, no-auth retrieval
                     endpoint. It returns published legal knowledge graphs —
@@ -1172,7 +1184,7 @@ ${SAMPLE_PROMPT}`;
                 </div>
 
                 <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-4">
-                  <p className="text-sm font-medium">How to use</p>
+                  <p className="text-xs font-medium">How to use</p>
                   <p className="text-xs text-muted-foreground">
                     Copy the prompt below and provide it to your AI agent. It
                     tells the agent everything it needs to use the Hyvmind graph

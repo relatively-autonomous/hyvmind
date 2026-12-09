@@ -7,7 +7,7 @@ interface SidebarProps {
 }
 
 const TABS = [
-  { id: "notes", label: "Notes", ocid: "sidebar.tab.notes" },
+  { id: "notes", label: "Editor", ocid: "sidebar.tab.notes" },
   { id: "graphs", label: "Graphs", ocid: "sidebar.tab.graphs" },
   { id: "public", label: "Public", ocid: "sidebar.tab.public" },
   { id: "forum", label: "Forum", ocid: "sidebar.tab.forum" },

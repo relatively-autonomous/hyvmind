@@ -78,14 +78,17 @@ export function FrontmatterEditor({
   };
 
   const handleAdd = () => {
-    // Find a unique key name
-    let i = 1;
-    let candidate = `key${i}`;
-    while (Object.prototype.hasOwnProperty.call(frontmatter, candidate)) {
-      i++;
-      candidate = `key${i}`;
+    // Add a blank row (no placeholder key). Only one unnamed row can exist at
+    // a time because the frontmatter record is keyed by name.
+    if (Object.prototype.hasOwnProperty.call(frontmatter, "")) {
+      const emptyIndex = Object.keys(frontmatter).indexOf("");
+      refs.current[emptyIndex]?.[0]?.focus();
+      return;
     }
-    onChange({ ...frontmatter, [candidate]: "" });
+    onChange({ ...frontmatter, "": "" });
+    requestAnimationFrame(() => {
+      refs.current[entries.length]?.[0]?.focus();
+    });
   };
 
   const handleKeyDown = (
@@ -144,11 +147,11 @@ export function FrontmatterEditor({
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-border">
         <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-          Frontmatter
+          Attributes
         </span>
         <button
           type="button"
-          aria-label="Add frontmatter field"
+          aria-label="Add attribute field"
           data-ocid="frontmatter_editor.add_button"
           className="flex items-center gap-1 text-xs text-muted-foreground hover:text-accent-foreground transition-colors px-1.5 py-0.5 hover:bg-accent rounded-sm"
           onClick={handleAdd}
@@ -159,11 +162,7 @@ export function FrontmatterEditor({
       </div>
 
       {/* Rows */}
-      {entries.length === 0 ? (
-        <div className="px-3 py-2 text-xs text-muted-foreground italic">
-          No frontmatter — click Add to create a field
-        </div>
-      ) : (
+      {entries.length > 0 && (
         <div className="divide-y divide-border">
           {entries.map(([key, value], idx) => (
             <div
@@ -174,7 +173,8 @@ export function FrontmatterEditor({
               {/* Key input */}
               <input
                 type="text"
-                aria-label="Frontmatter key"
+                aria-label="Attribute key"
+                placeholder="name"
                 value={key}
                 data-ocid={`frontmatter_editor.key_input.${idx + 1}`}
                 className={`w-28 px-1.5 py-0.5 text-xs font-mono bg-muted border border-border text-foreground focus:outline-none rounded-sm ${navMode ? "focus:ring-2 focus:ring-ring" : "focus:ring-1 focus:ring-ring"}`}
@@ -191,7 +191,7 @@ export function FrontmatterEditor({
               {/* Value input */}
               <input
                 type="text"
-                aria-label="Frontmatter value"
+                aria-label="Attribute value"
                 value={formatValue(value)}
                 data-ocid={`frontmatter_editor.value_input.${idx + 1}`}
                 className={`flex-1 min-w-0 px-1.5 py-0.5 text-xs font-mono bg-background border border-border text-foreground focus:outline-none rounded-sm ${navMode ? "focus:ring-2 focus:ring-ring" : "focus:ring-1 focus:ring-ring"}`}

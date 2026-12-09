@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/context-menu";
 import type { EditorNode } from "@/types/markdownEditor";
 import {
+  type InsertTransform,
   generateCallout,
   generateFootnote,
   generateTable,
@@ -17,8 +18,8 @@ import {
   insertAtCursor,
   wrapSelection,
 } from "@/utils/markdownInsertions";
-import { Check, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { EditorToolbar } from "./EditorToolbar";
 import ReferenceDropdown from "./ReferenceDropdown";
 import type { ResolvableNode } from "./ReferenceDropdown";
 import ReferenceHighlighter from "./ReferenceHighlighter";
@@ -170,18 +171,7 @@ export function MarkdownEditor({
    * then restore cursor / selection after React re-renders.
    */
   const handleInsert = useCallback(
-    (
-      transform: (
-        content: string,
-        start: number,
-        end: number,
-      ) => {
-        newContent: string;
-        newStart?: number;
-        newEnd?: number;
-        newCursor?: number;
-      },
-    ) => {
+    (transform: InsertTransform) => {
       const ta = textareaRef.current;
       if (!ta) return;
       const start = ta.selectionStart;
@@ -216,25 +206,7 @@ export function MarkdownEditor({
         className="relative flex flex-col flex-1 min-h-0 bg-background"
         data-ocid="markdown_editor.panel"
       >
-        {/* Save indicator — top-right corner */}
-        <div
-          className="absolute top-2 right-3 flex items-center gap-1 text-xs text-muted-foreground z-10 pointer-events-none"
-          aria-live="polite"
-          aria-label={isSaving ? "Saving\u2026" : "Saved"}
-          data-ocid="markdown_editor.loading_state"
-        >
-          {isSaving ? (
-            <>
-              <Loader2 size={11} className="animate-spin" />
-              <span>Saving\u2026</span>
-            </>
-          ) : (
-            <>
-              <Check size={11} />
-              <span>Saved</span>
-            </>
-          )}
-        </div>
+        <EditorToolbar onInsert={handleInsert} isSaving={isSaving} />
 
         {/* Editor textarea wrapped in context menu */}
         <ContextMenu>
@@ -260,10 +232,8 @@ export function MarkdownEditor({
                   "font-mono text-sm leading-relaxed",
                   "px-4 py-4 pr-20",
                   "border-none outline-none focus:outline-none",
-                  "placeholder:text-muted-foreground",
                   "whitespace-pre-wrap break-all",
                 ].join(" ")}
-                placeholder="Start writing markdown\u2026"
               />
             </div>
           </ContextMenuTrigger>

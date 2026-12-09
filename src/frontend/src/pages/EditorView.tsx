@@ -1,6 +1,10 @@
 import { DeleteConfirmDialog } from "@/components/markdown-editor/DeleteConfirmDialog";
-import { FileTree } from "@/components/markdown-editor/FileTree";
+import {
+  FileTree,
+  type PendingCreateState,
+} from "@/components/markdown-editor/FileTree";
 import { FrontmatterEditor } from "@/components/markdown-editor/FrontmatterEditor";
+import { GettingStarted } from "@/components/markdown-editor/GettingStarted";
 import { MarkdownEditor } from "@/components/markdown-editor/MarkdownEditor";
 import { MarkdownPreview } from "@/components/markdown-editor/MarkdownPreview";
 import { useMarkdownEditor } from "@/hooks/useMarkdownEditor";
@@ -10,6 +14,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { createActor } from "../backend";
 import type { backendInterface } from "../backend";
+import {
+  canCreate,
+  createKindFor,
+  creationTarget,
+  nodeIdFor,
+  remapNodeId,
+} from "../utils/editorNodeTree";
 import { parseFrontmatter, stripFrontmatter } from "../utils/sourceGraphParser";
 
 // ---------------------------------------------------------------------------
@@ -23,10 +34,7 @@ interface ContextMenu {
 }
 
 type ContextOption =
-  | "new-swarm"
-  | "new-location"
-  | "new-law-entity"
-  | "new-file"
+  | "new-child"
   | "add-attributes"
   | "add-sources"
   | "rename"
@@ -37,7 +45,7 @@ type ContextOption =
 
 const CONTEXT_OPTIONS: Record<string, ContextOption[]> = {
   curation: [
-    "new-swarm",
+    "new-child",
     "convert-to-source-graph",
     "download",
     "push-to-obsidian",
@@ -46,23 +54,14 @@ const CONTEXT_OPTIONS: Record<string, ContextOption[]> = {
     "rename",
     "delete",
   ],
-  swarm: ["new-location", "add-attributes", "add-sources", "rename", "delete"],
-  location: [
-    "new-law-entity",
-    "add-attributes",
-    "add-sources",
-    "rename",
-    "delete",
-  ],
-  lawEntity: ["new-file", "add-attributes", "add-sources", "rename", "delete"],
+  swarm: ["new-child", "add-attributes", "add-sources", "rename", "delete"],
+  location: ["new-child", "add-attributes", "add-sources", "rename", "delete"],
+  lawEntity: ["new-child", "add-attributes", "add-sources", "rename", "delete"],
   interpEntity: ["rename", "delete"],
 };
 
 const OPTION_LABELS: Record<ContextOption, string> = {
-  "new-swarm": "New Swarm",
-  "new-location": "New Location",
-  "new-law-entity": "New Law Token",
-  "new-file": "New File",
+  "new-child": "New",
   "add-attributes": "Add Attributes",
   "add-sources": "Add Sources",
   rename: "Rename",
@@ -73,87 +72,21 @@ const OPTION_LABELS: Record<ContextOption, string> = {
 };
 
 // ---------------------------------------------------------------------------
-// Inline dialog helper
+// Expanded-folders persistence
 // ---------------------------------------------------------------------------
 
-function InlineDialog({
-  label,
-  value,
-  placeholder,
-  onClose,
-  onSubmit,
-  ocidPrefix,
-}: {
-  label: string;
-  value: string;
-  placeholder?: string;
-  onClose: () => void;
-  onSubmit: (name: string) => void;
-  ocidPrefix: string;
-}) {
-  const [name, setName] = useState(value);
-  const inputRef = useRef<HTMLInputElement>(null);
+const EXPANDED_STORAGE_KEY = "hyvmind-editor-expanded";
 
-  useEffect(() => {
-    setTimeout(() => inputRef.current?.focus(), 50);
-  }, []);
-
-  return (
-    <>
-      <div
-        className="fixed inset-0 z-40 bg-background/60"
-        aria-hidden="true"
-        onClick={onClose}
-        onKeyDown={onClose}
-      />
-      <dialog
-        open
-        aria-modal="true"
-        aria-label={label}
-        data-ocid={`${ocidPrefix}.dialog`}
-        className="fixed z-50 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-card border border-border shadow-lg p-5 w-80 font-mono m-0 max-w-none"
-      >
-        <p className="text-sm font-medium text-foreground mb-3">{label}</p>
-        <input
-          ref={inputRef}
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && name.trim()) {
-              onSubmit(name.trim());
-            } else if (e.key === "Escape") {
-              onClose();
-            }
-          }}
-          placeholder={placeholder ?? "Name"}
-          className="w-full px-2 py-1.5 text-sm bg-background border border-border text-foreground focus:outline-none focus:ring-1 focus:ring-ring mb-3"
-          data-ocid={`${ocidPrefix}.input`}
-        />
-        <div className="flex gap-2 justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-xs px-3 py-1.5 border border-dashed border-border text-muted-foreground hover:text-accent-foreground hover:bg-accent transition-colors"
-            data-ocid={`${ocidPrefix}.cancel_button`}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={!name.trim()}
-            onClick={() => {
-              if (name.trim()) onSubmit(name.trim());
-            }}
-            className="text-xs px-3 py-1.5 border border-dashed border-border text-foreground hover:text-accent-foreground hover:border-foreground hover:bg-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            data-ocid={`${ocidPrefix}.submit_button`}
-          >
-            Confirm
-          </button>
-        </div>
-      </dialog>
-    </>
-  );
+function loadExpandedIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(EXPANDED_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((id): id is string => typeof id === "string"));
+  } catch {
+    return new Set();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -318,19 +251,71 @@ export default function EditorView() {
   // Delete confirm
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
-  // Dialog: create curation
-  const [showCreateCuration, setShowCreateCuration] = useState(false);
-
-  // Dialog: rename node
+  // Rename node
   const [renameTarget, setRenameTarget] = useState<{
     id: string;
     currentName: string;
   } | null>(null);
   const [fileTreeCollapsed, setFileTreeCollapsed] = useState(false);
-  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+
+  // Tree navigation state
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(loadExpandedIds);
+  const [pendingCreate, setPendingCreate] = useState<PendingCreateState | null>(
+    null,
+  );
 
   // File input
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Persist expanded folders
+  useEffect(() => {
+    localStorage.setItem(
+      EXPANDED_STORAGE_KEY,
+      JSON.stringify([...expandedIds]),
+    );
+  }, [expandedIds]);
+
+  // Drop tree state that points at nodes which no longer exist (delete, undo,
+  // redo, graph imports). Selection clears; expansion just prunes.
+  useEffect(() => {
+    const nodes = session?.nodes;
+    if (!nodes) return;
+    setSelectedId((prev) => (prev && !nodes.has(prev) ? null : prev));
+    setExpandedIds((prev) => {
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (nodes.has(id)) next.add(id);
+      }
+      return next.size === prev.size ? prev : next;
+    });
+  }, [session?.nodes]);
+
+  // Reveal the open file by expanding its ancestor chain. Runs only when the
+  // open file changes, so collapsing a folder is not undone on the next render.
+  const lastRevealedFileRef = useRef<string | null>(null);
+  useEffect(() => {
+    const activeId = session.activeFileId;
+    if (!activeId) {
+      lastRevealedFileRef.current = null;
+      return;
+    }
+    if (lastRevealedFileRef.current === activeId) return;
+    lastRevealedFileRef.current = activeId;
+
+    const ancestors: string[] = [];
+    let current = session.nodes.get(activeId);
+    while (current?.parentId) {
+      ancestors.push(current.parentId);
+      current = session.nodes.get(current.parentId);
+    }
+    if (ancestors.length === 0) return;
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ancestors) next.add(id);
+      return next;
+    });
+  }, [session.activeFileId, session.nodes]);
 
   // Keyboard shortcuts: Ctrl+E toggles edit/preview
   useEffect(() => {
@@ -407,9 +392,152 @@ export default function EditorView() {
   const handleContextMenu = useCallback(
     (e: React.MouseEvent, nodeId: string) => {
       e.preventDefault();
+      setSelectedId(nodeId);
       setContextMenu({ x: e.clientX, y: e.clientY, nodeId });
     },
     [],
+  );
+
+  const handleSelect = useCallback((id: string) => {
+    setSelectedId(id);
+  }, []);
+
+  const handleToggleExpand = useCallback((id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const handleRequestCreate = useCallback(
+    (parentId: string | null, type: "folder" | "file") => {
+      if (parentId) {
+        setExpandedIds((prev) => {
+          if (prev.has(parentId)) return prev;
+          const next = new Set(prev);
+          next.add(parentId);
+          return next;
+        });
+        setSelectedId(parentId);
+      } else {
+        setSelectedId(null);
+      }
+      setPendingCreate({ parentId, type });
+      setFileTreeCollapsed(false);
+    },
+    [],
+  );
+
+  const handleCommitCreate = useCallback(
+    (name: string) => {
+      if (!pendingCreate) return;
+      const { parentId, type } = pendingCreate;
+      const siblingIds = parentId
+        ? (session?.nodes.get(parentId)?.children ?? [])
+        : (session?.rootIds ?? []);
+      const clash = siblingIds.some(
+        (id) =>
+          session?.nodes.get(id)?.name.toLowerCase() === name.toLowerCase(),
+      );
+      if (clash) {
+        toast.error(`"${name}" already exists here`);
+        return;
+      }
+
+      const newId =
+        parentId === null
+          ? createCuration(name)
+          : createNode(parentId, name, type);
+
+      setPendingCreate(null);
+      setSelectedId(newId);
+      setExpandedIds((prev) => {
+        const next = new Set(prev);
+        if (parentId) next.add(parentId);
+        if (type === "folder") next.add(newId);
+        return next;
+      });
+      if (type === "file") setActiveFile(newId);
+    },
+    [pendingCreate, session, createCuration, createNode, setActiveFile],
+  );
+
+  const handleRenameNode = useCallback(
+    (id: string, newName: string) => {
+      const node = session?.nodes.get(id);
+      if (!node) return;
+      const siblingIds = node.parentId
+        ? (session.nodes.get(node.parentId)?.children ?? [])
+        : session.rootIds;
+      const clash = siblingIds.some(
+        (siblingId) =>
+          siblingId !== id &&
+          session.nodes.get(siblingId)?.name.toLowerCase() ===
+            newName.toLowerCase(),
+      );
+      if (clash) {
+        toast.error(`"${newName}" already exists here`);
+        return;
+      }
+      const newId = nodeIdFor(node.parentId, newName);
+      renameNode(id, newName);
+      setRenameTarget(null);
+      if (newId === id) return;
+      setExpandedIds((prev) => {
+        const next = new Set<string>();
+        for (const expandedId of prev) {
+          next.add(remapNodeId(expandedId, id, newId));
+        }
+        return next;
+      });
+      setSelectedId((prev) => (prev ? remapNodeId(prev, id, newId) : prev));
+    },
+    [session, renameNode],
+  );
+
+  const handleRequestRename = useCallback(
+    (id: string) => {
+      const node = session?.nodes.get(id);
+      if (node) setRenameTarget({ id, currentName: node.name });
+    },
+    [session?.nodes],
+  );
+
+  const handleRequestDelete = useCallback((id: string) => {
+    setDeleteTarget(id);
+  }, []);
+
+  const handleAddSources = useCallback(
+    (folderId: string) => {
+      const folder = session.nodes.get(folderId);
+      if (!folder) return;
+      const exists = folder.children.some(
+        (childId) => session.nodes.get(childId)?.name === "_sources.md",
+      );
+      if (exists) return;
+      createNode(folderId, "_sources.md", "file", {
+        nodeType: "interpEntity",
+        content: "- ",
+      });
+    },
+    [session.nodes, createNode],
+  );
+
+  const handleAddAttributes = useCallback(
+    (folderId: string) => {
+      const folder = session.nodes.get(folderId);
+      if (!folder) return;
+      const exists = folder.children.some(
+        (childId) => session.nodes.get(childId)?.name === "_attributes.md",
+      );
+      if (exists) return;
+      createNode(folderId, "_attributes.md", "file", {
+        nodeType: "interpEntity",
+      });
+    },
+    [session.nodes, createNode],
   );
 
   const handleContextOption = useCallback(
@@ -419,34 +547,12 @@ export default function EditorView() {
       setContextMenu(null);
 
       switch (option) {
-        case "new-swarm":
-          createNode(nodeId, "Untitled", "folder");
-          setRenameTarget({
-            id: `${nodeId}@Untitled`,
-            currentName: "Untitled",
-          });
+        case "new-child": {
+          const node = session?.nodes.get(nodeId);
+          const kind = node ? createKindFor(node.nodeType) : null;
+          if (kind) handleRequestCreate(nodeId, kind);
           break;
-        case "new-location":
-          createNode(nodeId, "Untitled", "folder");
-          setRenameTarget({
-            id: `${nodeId}@Untitled`,
-            currentName: "Untitled",
-          });
-          break;
-        case "new-law-entity":
-          createNode(nodeId, "Untitled", "folder");
-          setRenameTarget({
-            id: `${nodeId}@Untitled`,
-            currentName: "Untitled",
-          });
-          break;
-        case "new-file":
-          createNode(nodeId, "Untitled", "file");
-          setRenameTarget({
-            id: `${nodeId}@Untitled`,
-            currentName: "Untitled",
-          });
-          break;
+        }
         case "rename": {
           const node = session?.nodes.get(nodeId);
           if (node) setRenameTarget({ id: nodeId, currentName: node.name });
@@ -548,39 +654,24 @@ export default function EditorView() {
           break;
         }
         case "add-attributes": {
-          const parent = session?.nodes.get(nodeId);
-          if (parent) {
-            const alreadyExists = parent.children.some(
-              (cid) => session?.nodes.get(cid)?.name === "_attributes.md",
-            );
-            if (!alreadyExists) {
-              createNode(nodeId, "_attributes.md", "file", {
-                nodeType: "interpEntity",
-              });
-            }
-          }
-          setContextMenu(null);
+          handleAddAttributes(nodeId);
           break;
         }
         case "add-sources": {
-          const parent = session?.nodes.get(nodeId);
-          if (parent) {
-            const alreadyExists = parent.children.some(
-              (cid) => session?.nodes.get(cid)?.name === "_sources.md",
-            );
-            if (!alreadyExists) {
-              createNode(nodeId, "_sources.md", "file", {
-                nodeType: "interpEntity",
-                content: "- ",
-              });
-            }
-          }
-          setContextMenu(null);
+          handleAddSources(nodeId);
           break;
         }
       }
     },
-    [contextMenu, session, backendActor, convertToSourceGraph, createNode],
+    [
+      contextMenu,
+      session,
+      backendActor,
+      convertToSourceGraph,
+      handleRequestCreate,
+      handleAddAttributes,
+      handleAddSources,
+    ],
   );
 
   const handleFileChange = useCallback(
@@ -733,6 +824,14 @@ export default function EditorView() {
   const viewMode = session?.viewMode ?? "edit";
   const isEmpty = !session || session.rootIds.length === 0;
 
+  // Where new nodes land for the current selection, and what the level allows
+  const creation = creationTarget(session.nodes, selectedId);
+  const canCreateFolder = canCreate(creation.parentNodeType, "folder");
+  const canCreateFile = canCreate(creation.parentNodeType, "file");
+  const createTargetName = creation.parentId
+    ? (session.nodes.get(creation.parentId)?.name ?? "selection")
+    : "root";
+
   // ---------------------------------------------------------------------------
   // Render
   // ---------------------------------------------------------------------------
@@ -756,7 +855,7 @@ export default function EditorView() {
       {/* Header bar */}
       <div className="flex items-center gap-2 px-4 py-2 h-11 border-b border-dashed border-border bg-card shrink-0">
         <span className="text-sm font-semibold text-foreground mr-auto">
-          Notes
+          Editor
         </span>
 
         {/* View mode tabs */}
@@ -806,7 +905,7 @@ export default function EditorView() {
         {/* Create curation */}
         <button
           type="button"
-          onClick={() => setShowCreateCuration(true)}
+          onClick={() => handleRequestCreate(null, "folder")}
           className="text-xs border border-dashed border-border px-3 py-1 text-foreground hover:text-accent-foreground hover:border-foreground hover:bg-accent transition-colors"
           data-ocid="editor.create_button"
         >
@@ -829,7 +928,10 @@ export default function EditorView() {
         {/* Center content area */}
         <div className="flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
           {isEmpty ? (
-            <div />
+            <GettingStarted
+              onCreate={() => handleRequestCreate(null, "folder")}
+              onImport={() => fileInputRef.current?.click()}
+            />
           ) : (
             <>
               {viewMode === "edit" && (
@@ -872,62 +974,83 @@ export default function EditorView() {
         </div>
 
         {/* Right sidebar: file tree */}
-        {!isEmpty && (
-          <div
-            className={`${fileTreeCollapsed ? "w-[40px]" : "w-[400px]"} shrink-0 border-l border-dashed border-border bg-card flex flex-col overflow-hidden cursor-default transition-all duration-200`}
-            data-ocid="editor.sidebar"
+        <div
+          className={`${fileTreeCollapsed ? "w-[40px]" : "w-[400px]"} shrink-0 border-l border-dashed border-border bg-card flex flex-col overflow-hidden cursor-default transition-all duration-200`}
+          data-ocid="editor.sidebar"
+        >
+          {fileTreeCollapsed ? (
+            <div className="flex-1" />
+          ) : (
+            <>
+              <div className="px-2 py-1.5 border-b border-dashed border-border shrink-0 flex items-center gap-1.5">
+                <span className="mr-auto text-xs uppercase tracking-widest text-muted-foreground font-medium">
+                  files
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleRequestCreate(creation.parentId, "folder")
+                  }
+                  disabled={!canCreateFolder}
+                  title={
+                    canCreateFolder
+                      ? `New folder in ${createTargetName}`
+                      : "Folders can't be added at this level"
+                  }
+                  className="text-[10px] border border-dashed border-border px-1.5 py-0.5 text-muted-foreground hover:text-foreground hover:border-foreground transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                  data-ocid="editor.new_folder_button"
+                >
+                  + folder
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRequestCreate(creation.parentId, "file")}
+                  disabled={!canCreateFile}
+                  title={
+                    canCreateFile
+                      ? `New file in ${createTargetName}`
+                      : "Files can't be added at this level"
+                  }
+                  className="text-[10px] border border-dashed border-border px-1.5 py-0.5 text-muted-foreground hover:text-foreground hover:border-foreground transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                  data-ocid="editor.new_file_button"
+                >
+                  + file
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto min-h-0">
+                <FileTree
+                  nodes={session.nodes}
+                  rootIds={session.rootIds}
+                  activeFileId={session.activeFileId}
+                  selectedId={selectedId}
+                  expandedIds={expandedIds}
+                  renameTarget={renameTarget}
+                  pendingCreate={pendingCreate}
+                  onToggleExpand={handleToggleExpand}
+                  onSelect={handleSelect}
+                  onSelectFile={setActiveFile}
+                  onRequestCreate={handleRequestCreate}
+                  onRequestRename={handleRequestRename}
+                  onRequestDelete={handleRequestDelete}
+                  onRenameNode={handleRenameNode}
+                  onRenameEnd={() => setRenameTarget(null)}
+                  onCommitCreate={handleCommitCreate}
+                  onCancelCreate={() => setPendingCreate(null)}
+                  onAddSources={handleAddSources}
+                  onAddAttributes={handleAddAttributes}
+                  onContextMenu={handleContextMenu}
+                />
+              </div>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setFileTreeCollapsed(!fileTreeCollapsed)}
+            className="p-2 w-full flex items-center justify-center text-muted-foreground hover:text-foreground border-t border-dashed border-border shrink-0"
           >
-            {fileTreeCollapsed ? (
-              <div className="flex-1" />
-            ) : (
-              <>
-                <div className="px-2 py-1.5 border-b border-dashed border-border shrink-0 flex items-center gap-1.5">
-                  {currentFolderId && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const node = session.nodes.get(currentFolderId);
-                          setCurrentFolderId(node?.parentId ?? null);
-                        }}
-                        className="text-xs text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
-                      >
-                        ← back
-                      </button>
-                      <span className="text-xs text-border">|</span>
-                    </>
-                  )}
-                  <span className="text-xs uppercase tracking-widest text-muted-foreground font-medium">
-                    files
-                  </span>
-                </div>
-                <div className="flex-1 overflow-y-auto min-h-0">
-                  <FileTree
-                    nodes={session.nodes}
-                    rootIds={session.rootIds}
-                    activeFileId={session.activeFileId}
-                    onSelectFile={setActiveFile}
-                    onCreateNode={createNode}
-                    onRenameNode={renameNode}
-                    onDeleteNode={(id) => setDeleteTarget(id)}
-                    onContextMenu={handleContextMenu}
-                    renameTarget={renameTarget}
-                    onRenameEnd={() => setRenameTarget(null)}
-                    currentFolderId={currentFolderId}
-                    onNavigateInto={setCurrentFolderId}
-                  />
-                </div>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => setFileTreeCollapsed(!fileTreeCollapsed)}
-              className="p-2 w-full flex items-center justify-center text-muted-foreground hover:text-foreground border-t border-dashed border-border shrink-0"
-            >
-              {fileTreeCollapsed ? "\u00AB" : "\u00BB"}
-            </button>
-          </div>
-        )}
+            {fileTreeCollapsed ? "\u00AB" : "\u00BB"}
+          </button>
+        </div>
       </div>
 
       {/* Floating context menu */}
@@ -959,27 +1082,16 @@ export default function EditorView() {
                   ].join(" ")}
                   data-ocid={`editor.context_menu.${opt}`}
                 >
-                  {OPTION_LABELS[opt]}
+                  {opt === "new-child"
+                    ? createKindFor(node?.nodeType ?? "interpEntity") === "file"
+                      ? "New file"
+                      : "New folder"
+                    : OPTION_LABELS[opt]}
                 </button>
               ))}
             </div>
           );
         })()}
-
-      {/* Create curation dialog */}
-      {showCreateCuration && (
-        <InlineDialog
-          label="New curation"
-          value=""
-          placeholder="Curation name"
-          onClose={() => setShowCreateCuration(false)}
-          onSubmit={(name) => {
-            createCuration(name);
-            setShowCreateCuration(false);
-          }}
-          ocidPrefix="editor.create_curation_dialog"
-        />
-      )}
 
       {/* Delete confirm dialog */}
       <DeleteConfirmDialog

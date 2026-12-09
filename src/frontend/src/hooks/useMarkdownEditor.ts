@@ -5,6 +5,12 @@ import type {
   EditorSession,
   EditorViewMode,
 } from "../types/markdownEditor";
+import {
+  childNodeType,
+  nodeIdFor,
+  remapNodeId,
+  slugify,
+} from "../utils/editorNodeTree";
 import { editorToSourceGraph } from "../utils/editorToSourceGraph";
 import { sourceGraphToEditor } from "../utils/sourceGraphToEditor";
 import useSourceGraphs from "./useSourceGraphs";
@@ -43,34 +49,6 @@ const MAX_UNDO = 50;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Slugify a name into a safe id segment (no @ or whitespace) */
-function slugify(name: string): string {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9-_]/g, "");
-}
-
-/** Determine the expected nodeType for a direct child of a given parent nodeType */
-function childNodeType(
-  parentNodeType: EditorNode["nodeType"],
-  childType: "folder" | "file",
-): EditorNode["nodeType"] | null {
-  switch (parentNodeType) {
-    case "curation":
-      return childType === "folder" ? "swarm" : null;
-    case "swarm":
-      return childType === "folder" ? "location" : null;
-    case "location":
-      return childType === "folder" ? "lawEntity" : null;
-    case "lawEntity":
-      return childType === "file" ? "interpEntity" : null;
-    default:
-      return null;
-  }
-}
 
 /** Push an action onto a stack, capping it at MAX_UNDO entries */
 function pushCapped(
@@ -226,6 +204,8 @@ export function useMarkdownEditor() {
       localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
       return newSession;
     });
+
+    return id;
   }, []);
 
   // ---------------------------------------------------------------------------
@@ -239,6 +219,8 @@ export function useMarkdownEditor() {
       type: "folder" | "file",
       extra?: { nodeType?: EditorNode["nodeType"]; content?: string },
     ) => {
+      const childId = nodeIdFor(parentId, name);
+
       setSession((prev) => {
         const parent = prev.nodes.get(parentId);
         if (!parent) return prev;
@@ -251,8 +233,15 @@ export function useMarkdownEditor() {
           return prev;
         }
 
+        // Guard: never overwrite an existing sibling id
+        if (prev.nodes.has(childId)) {
+          console.warn(
+            `[useMarkdownEditor] Duplicate node id: ${childId} already exists`,
+          );
+          return prev;
+        }
+
         const now = Date.now();
-        const childId = `${parentId}@${name}`;
         const node: EditorNode = {
           id: childId,
           name,
@@ -289,6 +278,8 @@ export function useMarkdownEditor() {
         localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
         return newSession;
       });
+
+      return childId;
     },
     [],
   );
@@ -410,7 +401,7 @@ export function useMarkdownEditor() {
 
       // Fix activeFileId if it was under the renamed node
       const activeFileId = prev.activeFileId
-        ? remapId(prev.activeFileId, nodeId, newId)
+        ? remapNodeId(prev.activeFileId, nodeId, newId)
         : null;
       if (activeFileId !== prev.activeFileId && activeFileId) {
         localStorage.setItem(ACTIVE_FILE_KEY, activeFileId);
@@ -641,13 +632,6 @@ export function useMarkdownEditor() {
 // stale-closure issues since they are stateless)
 // ---------------------------------------------------------------------------
 
-/** Remap a single id: if it starts with oldId, replace that prefix with newId */
-function remapId(id: string, oldId: string, newId: string): string {
-  if (id === oldId) return newId;
-  if (id.startsWith(`${oldId}@`)) return `${newId}${id.slice(oldId.length)}`;
-  return id;
-}
-
 /**
  * Recursively rename node ids when a node is renamed.
  * Returns a new Map with updated ids and children arrays.
@@ -661,11 +645,13 @@ function renameNodeIds(
 ): Map<string, EditorNode> {
   const result = new Map<string, EditorNode>();
   for (const [id, node] of nodes) {
-    const mappedId = remapId(id, oldId, newId);
+    const mappedId = remapNodeId(id, oldId, newId);
     const mappedParentId = node.parentId
-      ? remapId(node.parentId, oldId, newId)
+      ? remapNodeId(node.parentId, oldId, newId)
       : null;
-    const mappedChildren = node.children.map((c) => remapId(c, oldId, newId));
+    const mappedChildren = node.children.map((c) =>
+      remapNodeId(c, oldId, newId),
+    );
     result.set(mappedId, {
       ...node,
       id: mappedId,
