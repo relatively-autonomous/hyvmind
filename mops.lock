@@ -1,27 +1,18 @@
 {
   "version": 3,
-  "mopsTomlDepsHash": "d1cdd46923b9a57c5d45b0ecb096562f1775a438504f10db63a6c6b35c7be206",
+  "mopsTomlDepsHash": "80df6f6db3cc7b3625c9f2606b54ab64a6da2d1fc00cb97caab88b0985bc4551",
+  "localDepsHash": "395f3dc10d264a99f38ee649d0457f469c2624490a0958cf35ef4f8d90a8675f",
   "deps": {
-    "base": "https://github.com/dfinity/motoko-base#f8112331eb94dcea41741e59c7e2eaf367721866",
+    "base": "./src/backend/vendor/motoko-base",
     "caffeineai-authorization": "0.1.0",
     "core": "2.2.0",
-    "sha3": "https://github.com/hanbu97/motoko-sha3#v0.1.1"
+    "sha3": "./src/backend/vendor/motoko-sha3"
   },
   "graph": {
     "caffeineai-authorization@0.1.0": {
       "core": "2.2.0"
     },
     "core@2.2.0": {}
-  },
-  "github": {
-    "base": {
-      "resolved": "f8112331eb94dcea41741e59c7e2eaf367721866",
-      "hash": "9e10d43f06576dbb7a97556cef162a6d40e963ed1ce441a91e81adf5aa57908d"
-    },
-    "sha3": {
-      "resolved": "db66d478f22720d98cb00fecd8da58533c64f7b4",
-      "hash": "cb9797e4054d826049692cd563f923582e0a0ab17a8900a684a384f752cfee0f"
-    }
   },
   "hashes": {
     "caffeineai-authorization@0.1.0": {

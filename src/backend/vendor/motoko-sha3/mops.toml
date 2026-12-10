@@ -1,0 +1,12 @@
+[package]
+name = "sha3"
+version = "0.1.1"
+description = "Motoko Sha3/Keccak library"
+repository = "https://github.com/hanbu97/motoko-sha3"
+keywords = [ "sha3", "keccak", "hash", "eth" ]
+
+# Vendored: the upstream manifest also declares `iterext` from GitHub, which the
+# Caffeine build sandbox cannot reach (codeload.github.com is blocked). lib.mo
+# only imports mo:base, so the dependency is reduced to the local base copy.
+[dependencies]
+base = "../motoko-base"
