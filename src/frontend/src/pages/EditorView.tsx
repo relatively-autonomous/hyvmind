@@ -177,6 +177,29 @@ interface FolderItem {
   folders?: FolderItem[];
 }
 
+// Obsidian hides files whose extension it does not recognise, and vault
+// filenames cannot contain path separators or Windows-reserved characters.
+const OBSIDIAN_INVALID_NAME_CHARS = /[\\/:*?"<>|]/g;
+
+function toObsidianFileName(name: string): string {
+  const base =
+    name.replace(OBSIDIAN_INVALID_NAME_CHARS, "-").trim() || "untitled";
+  return base.toLowerCase().endsWith(".md") ? base : `${base}.md`;
+}
+
+function countVaultItems(item: FolderItem): { files: number; folders: number } {
+  let files = 0;
+  let folders = 0;
+  if (item.content !== undefined) files += 1;
+  else folders += 1;
+  for (const child of item.folders ?? []) {
+    const nested = countVaultItems(child);
+    files += nested.files;
+    folders += nested.folders;
+  }
+  return { files, folders };
+}
+
 function editorNodeToObsidianFolder(
   nodeId: string,
   nodes: Map<string, EditorNode>,
@@ -204,7 +227,7 @@ function editorNodeToObsidianFolder(
               .join("\n")}\n---\n`
           : "";
       children.push({
-        name: child.name,
+        name: toObsidianFileName(child.name),
         content: `${fmBlock}${child.content ?? ""}`,
       });
     }
@@ -584,7 +607,10 @@ export default function EditorView() {
               );
               const payload = JSON.stringify({ folders: [rootFolder] });
               await backendActor.pushToVault(payload);
-              toast.success(`Pushed "${curationNode.name}" to Obsidian vault`);
+              const counts = countVaultItems(rootFolder);
+              toast.success(
+                `Pushed "${curationNode.name}" to Obsidian — ${counts.files} files, ${counts.folders} folders`,
+              );
             } catch (err) {
               console.error("Push to vault failed:", err);
               toast.error(

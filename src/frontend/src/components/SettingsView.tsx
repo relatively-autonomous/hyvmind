@@ -149,7 +149,9 @@ export function SettingsView({
   const [skillPromptCopied, setSkillPromptCopied] = useState(false);
   const [skillDownloaded, setSkillDownloaded] = useState(false);
   const [selectedSection, setSelectedSection] = useState<string>(
-    initialSection ?? "settings-profile",
+    initialSection === "settings-obsidian"
+      ? "settings-linked-accounts"
+      : (initialSection ?? "settings-profile"),
   );
   const [sectionNavCollapsed, setSectionNavCollapsed] = useState(false);
 
@@ -545,29 +547,23 @@ ${SAMPLE_PROMPT}`;
                       Font Size
                     </Label>
                     <div className="flex gap-3">
-                      {(
-                        [
-                          "small",
-                          "medium",
-                          "large",
-                          "huge",
-                          "colossal",
-                        ] as FontSize[]
-                      ).map((size) => (
-                        <button
-                          key={size}
-                          type="button"
-                          onClick={() => setFontSize(size)}
-                          data-ocid={`settings.font-size.${size}`}
-                          className={`flex-1 rounded border px-3 py-2 text-xs font-mono capitalize transition-colors ${
-                            fontSize === size
-                              ? "border-primary bg-primary/10 text-primary font-semibold"
-                              : "border-border text-muted-foreground hover:border-foreground hover:text-foreground"
-                          }`}
-                        >
-                          {size}
-                        </button>
-                      ))}
+                      {(["small", "medium", "large"] as FontSize[]).map(
+                        (size) => (
+                          <button
+                            key={size}
+                            type="button"
+                            onClick={() => setFontSize(size)}
+                            data-ocid={`settings.font-size.${size}`}
+                            className={`flex-1 rounded border px-3 py-2 text-xs font-mono capitalize transition-colors ${
+                              fontSize === size
+                                ? "border-primary bg-primary/10 text-primary font-semibold"
+                                : "border-border text-muted-foreground hover:border-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {size}
+                          </button>
+                        ),
+                      )}
                     </div>
                   </div>
                 </div>
@@ -670,12 +666,209 @@ ${SAMPLE_PROMPT}`;
               </section>
             )}
 
-            {selectedSection === "settings-obsidian" && (
+            {selectedSection === "settings-linked-accounts" && (
               <section
-                id="settings-obsidian"
+                id="settings-linked-accounts"
                 className="space-y-4"
-                data-ocid="settings.plugin_binding.section"
+                data-ocid="settings.linked_accounts.section"
               >
+                <p className="text-xs text-muted-foreground">
+                  Link your hyvmind.xyz account and connect the Obsidian plugin
+                  so your contributions are attributed to you. xyz decides who
+                  may extend which nodes; this app only checks that the
+                  structure is valid.
+                </p>
+
+                <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-4">
+                  {myLinkLoading ? (
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Loading...
+                    </div>
+                  ) : myLink ? (
+                    <>
+                      <div className="space-y-2">
+                        <p
+                          className="text-xs font-medium"
+                          style={{ color: "oklch(0.55 0.15 145)" }}
+                          data-ocid="settings.linked_accounts.status_linked"
+                        >
+                          ✓ Linked to hyvmind.xyz
+                        </p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <code
+                            className="font-mono text-xs bg-muted px-2 py-1 rounded break-all"
+                            title={myLink.xyzPrincipal}
+                            data-ocid="settings.linked_accounts.xyz_principal"
+                          >
+                            {truncatePrincipal(myLink.xyzPrincipal)}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={handleCopyLinkedPrincipal}
+                            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors bg-muted/80 px-2 py-1 rounded shrink-0"
+                            data-ocid="settings.linked_accounts.copy_xyz_principal_button"
+                          >
+                            {linkedPrincipalCopied ? (
+                              <>
+                                <Check className="h-3 w-3" /> copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" /> copy
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <p
+                          className="text-xs text-muted-foreground"
+                          data-ocid="settings.linked_accounts.linked_at"
+                        >
+                          Linked{" "}
+                          {new Date(
+                            Number(myLink.linkedAt / 1_000_000n),
+                          ).toLocaleDateString()}
+                        </p>
+                      </div>
+
+                      <div className="space-y-2">
+                        {confirmUnlink ? (
+                          <>
+                            <div className="flex gap-2">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setConfirmUnlink(false)}
+                                disabled={revokeLink.isPending}
+                                data-ocid="settings.linked_accounts.cancel_unlink_button"
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={handleRevokeLink}
+                                disabled={revokeLink.isPending}
+                                data-ocid="settings.linked_accounts.confirm_unlink_button"
+                              >
+                                {revokeLink.isPending ? (
+                                  <>
+                                    <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                                    Unlinking...
+                                  </>
+                                ) : (
+                                  "Confirm unlink"
+                                )}
+                              </Button>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              Nodes you created stay. Future xyz writes stop
+                              being attributed to this account.
+                            </p>
+                          </>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-xs text-destructive hover:text-destructive"
+                            onClick={() => setConfirmUnlink(true)}
+                            data-ocid="settings.linked_accounts.unlink_button"
+                          >
+                            <Trash2 className="mr-1 h-3 w-3" />
+                            Unlink
+                          </Button>
+                        )}
+                      </div>
+                    </>
+                  ) : linkCode ? (
+                    <>
+                      <div className="space-y-2">
+                        <p className="text-xs font-medium">
+                          Enter this code at hyvmind.xyz
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Settings → Linked accounts. It expires in{" "}
+                          {formatLinkRemaining(linkIssuedAt, linkNow)}.
+                        </p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <code
+                            className="font-mono text-base tracking-widest bg-muted px-3 py-2 rounded"
+                            data-ocid="settings.linked_accounts.code"
+                          >
+                            {formatLinkCode(linkCode)}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={handleCopyLinkCode}
+                            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors bg-muted/80 px-2 py-1 rounded shrink-0"
+                            data-ocid="settings.linked_accounts.copy_code_button"
+                          >
+                            {linkCodeCopied ? (
+                              <>
+                                <Check className="h-3 w-3" /> copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" /> copy
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          xyz shows this profile's name and principal before you
+                          confirm. The code is single-use and never stored
+                          outside this page.
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={handleBeginLink}
+                        disabled={beginLink.isPending}
+                        data-ocid="settings.linked_accounts.new_code_button"
+                      >
+                        {beginLink.isPending ? (
+                          <>
+                            <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                            Creating...
+                          </>
+                        ) : (
+                          "Generate a new code"
+                        )}
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <p
+                        className="text-xs text-muted-foreground"
+                        data-ocid="settings.linked_accounts.status_unlinked"
+                      >
+                        No hyvmind.xyz account linked.
+                      </p>
+                      <Button
+                        size="sm"
+                        onClick={handleBeginLink}
+                        disabled={beginLink.isPending}
+                        data-ocid="settings.linked_accounts.connect_button"
+                      >
+                        {beginLink.isPending ? (
+                          <>
+                            <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                            Creating code...
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="mr-2 h-3 w-3" />
+                            Connect a hyvmind.xyz account
+                          </>
+                        )}
+                      </Button>
+                    </>
+                  )}
+                </div>
+
+                <Separator />
+                <p className="text-xs font-medium">Obsidian plugin</p>
                 <p className="text-xs text-muted-foreground">
                   Download and install 'Hyvmind Uploader' from Obsidian's
                   Community Plugins, or click{" "}
@@ -689,8 +882,16 @@ ${SAMPLE_PROMPT}`;
                   </a>
                   .
                 </p>
+                <p className="text-xs text-muted-foreground">
+                  Use Hyvmind Uploader 2.2.3 or later (2.2.5 recommended). Older
+                  builds can silently skip files when syncing.
+                </p>
 
-                <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-4">
+                <div
+                  id="settings-obsidian"
+                  data-ocid="settings.plugin_binding.section"
+                  className="rounded-lg border border-border bg-muted/30 p-5 space-y-4"
+                >
                   {/* Principal ID subsection */}
                   <div className="space-y-2">
                     <p className="text-xs font-medium">Your Principal ID</p>
@@ -893,209 +1094,6 @@ ${SAMPLE_PROMPT}`;
                 </div>
               </section>
             )}
-
-            {selectedSection === "settings-linked-accounts" && (
-              <section
-                id="settings-linked-accounts"
-                className="space-y-4"
-                data-ocid="settings.linked_accounts.section"
-              >
-                <p className="text-xs text-muted-foreground">
-                  Connect your accounts so contributions made from xyz are
-                  attributed to you. xyz decides who may extend which nodes;
-                  this app only checks that the structure is valid.
-                </p>
-
-                <div className="rounded-lg border border-border bg-muted/30 p-5 space-y-4">
-                  {myLinkLoading ? (
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Loading...
-                    </div>
-                  ) : myLink ? (
-                    <>
-                      <div className="space-y-2">
-                        <p
-                          className="text-xs font-medium"
-                          style={{ color: "oklch(0.55 0.15 145)" }}
-                          data-ocid="settings.linked_accounts.status_linked"
-                        >
-                          ✓ Linked to hyvmind.xyz
-                        </p>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <code
-                            className="font-mono text-xs bg-muted px-2 py-1 rounded break-all"
-                            title={myLink.xyzPrincipal}
-                            data-ocid="settings.linked_accounts.xyz_principal"
-                          >
-                            {truncatePrincipal(myLink.xyzPrincipal)}
-                          </code>
-                          <button
-                            type="button"
-                            onClick={handleCopyLinkedPrincipal}
-                            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors bg-muted/80 px-2 py-1 rounded shrink-0"
-                            data-ocid="settings.linked_accounts.copy_xyz_principal_button"
-                          >
-                            {linkedPrincipalCopied ? (
-                              <>
-                                <Check className="h-3 w-3" /> copied
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" /> copy
-                              </>
-                            )}
-                          </button>
-                        </div>
-                        <p
-                          className="text-xs text-muted-foreground"
-                          data-ocid="settings.linked_accounts.linked_at"
-                        >
-                          Linked{" "}
-                          {new Date(
-                            Number(myLink.linkedAt / 1_000_000n),
-                          ).toLocaleDateString()}
-                        </p>
-                      </div>
-
-                      <div className="space-y-2">
-                        {confirmUnlink ? (
-                          <>
-                            <div className="flex gap-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setConfirmUnlink(false)}
-                                disabled={revokeLink.isPending}
-                                data-ocid="settings.linked_accounts.cancel_unlink_button"
-                              >
-                                Cancel
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="destructive"
-                                onClick={handleRevokeLink}
-                                disabled={revokeLink.isPending}
-                                data-ocid="settings.linked_accounts.confirm_unlink_button"
-                              >
-                                {revokeLink.isPending ? (
-                                  <>
-                                    <Loader2 className="mr-2 h-3 w-3 animate-spin" />
-                                    Unlinking...
-                                  </>
-                                ) : (
-                                  "Confirm unlink"
-                                )}
-                              </Button>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              Nodes you created stay. Future xyz writes stop
-                              being attributed to this account.
-                            </p>
-                          </>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="text-xs text-destructive hover:text-destructive"
-                            onClick={() => setConfirmUnlink(true)}
-                            data-ocid="settings.linked_accounts.unlink_button"
-                          >
-                            <Trash2 className="mr-1 h-3 w-3" />
-                            Unlink
-                          </Button>
-                        )}
-                      </div>
-                    </>
-                  ) : linkCode ? (
-                    <>
-                      <div className="space-y-2">
-                        <p className="text-xs font-medium">
-                          Enter this code at hyvmind.xyz
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          Settings → Linked accounts. It expires in{" "}
-                          {formatLinkRemaining(linkIssuedAt, linkNow)}.
-                        </p>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <code
-                            className="font-mono text-base tracking-widest bg-muted px-3 py-2 rounded"
-                            data-ocid="settings.linked_accounts.code"
-                          >
-                            {formatLinkCode(linkCode)}
-                          </code>
-                          <button
-                            type="button"
-                            onClick={handleCopyLinkCode}
-                            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors bg-muted/80 px-2 py-1 rounded shrink-0"
-                            data-ocid="settings.linked_accounts.copy_code_button"
-                          >
-                            {linkCodeCopied ? (
-                              <>
-                                <Check className="h-3 w-3" /> copied
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" /> copy
-                              </>
-                            )}
-                          </button>
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          xyz shows this profile's name and principal before you
-                          confirm. The code is single-use and never stored
-                          outside this page.
-                        </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={handleBeginLink}
-                        disabled={beginLink.isPending}
-                        data-ocid="settings.linked_accounts.new_code_button"
-                      >
-                        {beginLink.isPending ? (
-                          <>
-                            <Loader2 className="mr-2 h-3 w-3 animate-spin" />
-                            Creating...
-                          </>
-                        ) : (
-                          "Generate a new code"
-                        )}
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <p
-                        className="text-xs text-muted-foreground"
-                        data-ocid="settings.linked_accounts.status_unlinked"
-                      >
-                        No hyvmind.xyz account linked.
-                      </p>
-                      <Button
-                        size="sm"
-                        onClick={handleBeginLink}
-                        disabled={beginLink.isPending}
-                        data-ocid="settings.linked_accounts.connect_button"
-                      >
-                        {beginLink.isPending ? (
-                          <>
-                            <Loader2 className="mr-2 h-3 w-3 animate-spin" />
-                            Creating code...
-                          </>
-                        ) : (
-                          <>
-                            <Link2 className="mr-2 h-3 w-3" />
-                            Connect a hyvmind.xyz account
-                          </>
-                        )}
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </section>
-            )}
-
             {selectedSection === "settings-wallet" && (
               <section
                 id="settings-wallet"
@@ -1422,23 +1420,6 @@ ${SAMPLE_PROMPT}`;
                   data-ocid="settings.nav.appearance"
                 >
                   appearance
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedSection("settings-obsidian");
-                    document
-                      .getElementById("settings-obsidian")
-                      ?.scrollIntoView({ behavior: "smooth" });
-                  }}
-                  className={`w-full text-left px-2 py-1.5 text-xs font-mono transition-colors rounded ${
-                    selectedSection === "settings-obsidian"
-                      ? "bg-accent text-accent-foreground"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                  data-ocid="settings.nav.obsidian"
-                >
-                  obsidian
                 </button>
                 <button
                   type="button"

@@ -5,7 +5,7 @@ export type FontPairing = {
   bodyFont: string;
 };
 
-export type FontSize = "small" | "medium" | "large" | "huge" | "colossal";
+export type FontSize = "small" | "medium" | "large";
 
 export const FONT_PAIRINGS: FontPairing[] = [
   {
@@ -74,8 +74,6 @@ export const FONT_SIZE_OPTIONS: Record<FontSize, string> = {
   small: "100%",
   medium: "112.5%",
   large: "137.5%",
-  huge: "175%",
-  colossal: "225%",
 };
 
 export const DEFAULT_FONT_PAIRING = "ubuntu-sans";
@@ -108,6 +106,8 @@ export function getSavedFontPairing(): string {
 export function getSavedFontSize(): FontSize {
   const stored = localStorage.getItem("hyvmind-font-size");
   if (stored !== null && stored in FONT_SIZE_OPTIONS) return stored as FontSize;
+  // Legacy values from when "huge"/"colossal" existed — keep the largest size.
+  if (stored === "huge" || stored === "colossal") return "large";
   return DEFAULT_FONT_SIZE;
 }
 
