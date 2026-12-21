@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { SourceGraph, SourceNode } from "../types/sourceGraph";
 import type { SourceRef } from "../types/sourceGraph";
+import LinkifiedText from "./LinkifiedText";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -223,9 +224,11 @@ export default function NodeDetailsModal({
                       {key}
                     </span>
                     <span className="text-foreground/80 ml-auto text-right break-words">
-                      {typeof value === "string"
-                        ? value
-                        : JSON.stringify(value)}
+                      {typeof value === "string" ? (
+                        <LinkifiedText text={value} />
+                      ) : (
+                        JSON.stringify(value)
+                      )}
                     </span>
                   </div>
                 ))}
@@ -249,7 +252,7 @@ export default function NodeDetailsModal({
                       {key}
                     </span>
                     <span className="text-foreground break-words min-w-0">
-                      {value}
+                      <LinkifiedText text={value} />
                     </span>
                   </div>
                 ))}

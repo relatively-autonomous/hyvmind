@@ -1,4 +1,5 @@
 import type { SourceNode } from "../types/sourceGraph";
+import LinkifiedText from "./LinkifiedText";
 
 interface PublicNodeDetailsPanelProps {
   node: SourceNode;
@@ -154,9 +155,11 @@ export default function PublicNodeDetailsPanel({
                       {key}
                     </span>
                     <span className="text-foreground/80 ml-auto text-right break-words">
-                      {typeof value === "string"
-                        ? value
-                        : JSON.stringify(value)}
+                      {typeof value === "string" ? (
+                        <LinkifiedText text={value} />
+                      ) : (
+                        JSON.stringify(value)
+                      )}
                     </span>
                   </div>
                 ))}
