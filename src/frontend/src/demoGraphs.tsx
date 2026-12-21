@@ -274,6 +274,7 @@ const metas: PublishedSourceGraphMeta[] = [
     attributeCount: 8n,
     sourcesCount: 3n,
     extensionLog: [],
+    comment: "A living map of maritime jurisdiction.",
   },
   {
     id: "contract",
@@ -288,6 +289,7 @@ const metas: PublishedSourceGraphMeta[] = [
     attributeCount: 3n,
     sourcesCount: 0n,
     extensionLog: [],
+    comment: "The building blocks of enforceable agreements.",
   },
 ];
 

@@ -102,6 +102,7 @@ export interface ExtensionEntry {
     addedNodes: bigint;
     extendedByName: string;
     addedSources?: bigint;
+    comment: string;
     addedAttributes: bigint;
     extendedAt: Time;
     extendedBy: Principal;
@@ -280,6 +281,7 @@ export interface PublishedSourceGraphMeta {
     publishedAt: Time;
     attributeCount: bigint;
     creatorName: string;
+    comment: string;
     edgeCount: bigint;
     authors: Array<string>;
     sourcesCount?: bigint;
@@ -614,7 +616,7 @@ export interface backendInterface {
         __kind__: "err";
         err: string;
     }>;
-    commitPublishSourceGraph(input: PublishSourceGraphInput, existingMappings: Array<[string, NodeId]>): Promise<PublishCommitResult>;
+    commitPublishSourceGraph(input: PublishSourceGraphInput, existingMappings: Array<[string, NodeId]>, comment: string): Promise<PublishCommitResult>;
     commitXyzWrite(writerXyz: Principal, writeId: string, expectedDigest: string, mutualFollowXyz: Array<Principal>, input: XyzPostInput): Promise<XyzCommitResult>;
     confirmLink(code: string, xyzPrincipal: Principal): Promise<{
         __kind__: "ok";

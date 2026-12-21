@@ -101,6 +101,7 @@ export interface ExtensionEntry {
   'addedNodes' : bigint,
   'extendedByName' : string,
   'addedSources' : [] | [bigint],
+  'comment' : string,
   'addedAttributes' : bigint,
   'extendedAt' : Time,
   'extendedBy' : Principal,
@@ -267,6 +268,7 @@ export interface PublishedSourceGraphMeta {
   'publishedAt' : Time,
   'attributeCount' : bigint,
   'creatorName' : string,
+  'comment' : string,
   'edgeCount' : bigint,
   'authors' : Array<string>,
   'sourcesCount' : [] | [bigint],
@@ -508,7 +510,7 @@ export interface _SERVICE {
   'beginLink' : ActorMethod<[], { 'ok' : string } | { 'err' : string }>,
   'clearBlogPassword' : ActorMethod<[], { 'ok' : null } | { 'err' : string }>,
   'commitPublishSourceGraph' : ActorMethod<
-    [PublishSourceGraphInput, Array<[string, NodeId]>],
+    [PublishSourceGraphInput, Array<[string, NodeId]>, string],
     PublishCommitResult
   >,
   'commitXyzWrite' : ActorMethod<

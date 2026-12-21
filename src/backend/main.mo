@@ -27,6 +27,7 @@ import Migration "Migration";
 import EvmRecovery "EvmRecovery";
 import Sha3 "mo:sha3/lib";
 
+(with migration = Migration.migration)
 actor {
   // Type Aliases
   type NodeId = Text;
@@ -95,6 +96,7 @@ actor {
     addedHierarchyEdges : Nat;
     addedAttributes : Nat;
     addedSources : ?Nat;
+    comment : Text;
   };
 
   type PublishedSourceGraphMeta = {
@@ -112,6 +114,7 @@ actor {
     artworkDataUrl : ?Text;
     terrainParams : ?Text;
     authors : [Text];
+    comment : Text;
   };
 
   // A signature-verified EVM wallet bound to an Internet Identity principal.
@@ -2571,6 +2574,7 @@ actor {
               addedHierarchyEdges = hierarchyEdges;
               addedAttributes = attributeCount;
               addedSources = ?sourcesCount;
+              comment = "";
             };
             let authors = if (meta.authors.find(func(a : Text) : Bool { a == creatorName }) == null) {
               Array.tabulate(meta.authors.size() + 1, func(i : Nat) : Text {
@@ -2617,6 +2621,7 @@ actor {
           artworkDataUrl = null;
           terrainParams = null;
           authors = [creatorName];
+          comment = "";
         };
         publishedSourceGraphs.add(pid, meta);
         ignore bumpPublishedGraphRevision(pid);
@@ -4558,15 +4563,43 @@ actor {
     previewLogic(caller, input, existingMappings);
   };
 
+  // Normalize a publication/extension comment to a single line (max 200 chars).
+  func normalizePublishComment(raw : Text) : Text {
+    var buffer = "";
+    for (c in raw.chars()) {
+      if (c == '\n' or c == '\r' or c == '\t') {
+        buffer #= " ";
+      } else {
+        buffer #= c.toText();
+      };
+    };
+    let trimmed = buffer.trim(#char ' ');
+    if (trimmed.size() > 200) {
+      var clipped = "";
+      var count = 0;
+      for (c in trimmed.chars()) {
+        if (count < 200) {
+          clipped #= c.toText();
+          count += 1;
+        };
+      };
+      clipped
+    } else {
+      trimmed
+    }
+  };
+
   // ─── commitPublishSourceGraph: Atomic commit with rollback ───────────────────
 
   public shared ({ caller }) func commitPublishSourceGraph(
     input : PublishSourceGraphInput,
-    existingMappings : [(Text, NodeId)]
+    existingMappings : [(Text, NodeId)],
+    comment : Text
   ) : async PublishCommitResult {
     if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
       return #error({ message = "Not authorized"; failedAt = null });
     };
+    let publishComment = normalizePublishComment(comment);
     if (input.nodes.size() == 0) {
       return #error({ message = "Empty graph"; failedAt = null });
     };
@@ -5486,6 +5519,7 @@ actor {
               addedHierarchyEdges = hierarchyEdgesCreated;
               addedAttributes = attributesAdded;
               addedSources = ?sourcesAdded;
+              comment = publishComment;
             };
             let newAuthors = if (existingMeta.authors.find<Text>(func (a) { a == extendedByName }) == null) {
               Array.tabulate(existingMeta.authors.size() + 1, func (i) {
@@ -5539,6 +5573,7 @@ actor {
           artworkDataUrl = null;
           terrainParams = null;
           authors = [creatorName];
+          comment = publishComment;
         };
         publishedSourceGraphs.add(newPid, newMeta);
         ignore bumpPublishedGraphRevision(newPid);
@@ -6679,6 +6714,7 @@ actor {
         ("addedHierarchyEdges", jsonNat(ext.addedHierarchyEdges)),
         ("addedAttributes", jsonNat(ext.addedAttributes)),
         ("addedSources", switch (ext.addedSources) { case (null) { jsonNull() }; case (?n) { jsonNat(n) } }),
+        ("comment", jsonText(ext.comment)),
       ]));
     };
     let authorEntries = List.empty<Text>();
@@ -6733,6 +6769,7 @@ actor {
       })),
       ("extensions", jsonArray(extEntries.toArray())),
       ("authorDetails", jsonArray(authorEntries.toArray())),
+      ("comment", jsonText(m.comment)),
     ]);
   };
 

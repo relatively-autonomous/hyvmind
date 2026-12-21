@@ -63,6 +63,7 @@ export default function SourcesView() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [selectedNode, setSelectedNode] = useState<SourceNode | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [publishComment, setPublishComment] = useState("");
   const [previewGraph, setPreviewGraph] = useState<SourceGraph | null>(null);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [commitSuccessId, setCommitSuccessId] = useState<string | null>(null);
@@ -239,6 +240,7 @@ export default function SourcesView() {
 
   const handlePublish = async (graph: SourceGraph) => {
     setPreviewGraph(graph);
+    setPublishComment("");
     setCommitError(null);
     invalidateCache();
     try {
@@ -254,11 +256,12 @@ export default function SourcesView() {
     const isUpdate = isPublished(previewGraph.id);
     setCommitError(null);
     try {
-      const result = await commit(previewGraph, isUpdate);
+      const result = await commit(previewGraph, isUpdate, publishComment);
       if (result.type === "success") {
         setIsDialogOpen(false);
         setCommitSuccessId(previewGraph.id);
         setPreviewGraph(null);
+        setPublishComment("");
         toast.success(
           `Graph ${isUpdate ? "updated" : "published"} successfully. ` +
             `${(result.buzzCost / 10).toFixed(1)} Buzz deducted.`,
@@ -590,12 +593,15 @@ export default function SourcesView() {
             onClose={() => {
               setIsDialogOpen(false);
               setPreviewGraph(null);
+              setPublishComment("");
             }}
             onConfirm={handleConfirm}
             previewResult={previewResult}
             graphName={previewGraph?.name ?? ""}
             isPublished={previewGraph ? isPublished(previewGraph.id) : false}
             isLoading={isPublishing || isPreviewLoading}
+            comment={publishComment}
+            onCommentChange={setPublishComment}
           />
         )}
       </div>

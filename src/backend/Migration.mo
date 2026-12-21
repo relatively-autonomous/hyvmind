@@ -1,76 +1,104 @@
-import List "mo:core/List";
 import Map "mo:core/Map";
 import Principal "mo:core/Principal";
+import Text "mo:core/Text";
 
-// v1 migration types (without contributionIds → with contributionIds)
-type OldTrustTransaction = {
-  saver : Principal;
-  savedAt : Int;
-  saveNumber : Nat;
-  totalBuzzCost : Int;
-  earned : Int;
+type OldExtensionEntry = {
+  extendedAt : Int;
+  extendedBy : Principal;
+  extendedByName : Text;
+  addedNodes : Nat;
+  addedEdges : Nat;
+  addedHierarchyEdges : Nat;
+  addedAttributes : Nat;
+  addedSources : ?Nat;
 };
 
-type NewTrustTransaction = {
-  saver : Principal;
-  savedAt : Int;
-  saveNumber : Nat;
-  totalBuzzCost : Int;
-  earned : Int;
-  contributionIds : [Text];
+type NewExtensionEntry = {
+  extendedAt : Int;
+  extendedBy : Principal;
+  extendedByName : Text;
+  addedNodes : Nat;
+  addedEdges : Nat;
+  addedHierarchyEdges : Nat;
+  addedAttributes : Nat;
+  addedSources : ?Nat;
+  comment : Text;
 };
 
-// v2 migration types (with contributionIds → + contributionDetails)
-type OldTrustTransactionV2 = {
-  saver : Principal;
-  savedAt : Int;
-  saveNumber : Nat;
-  totalBuzzCost : Int;
-  earned : Int;
-  contributionIds : [Text];
+type OldPublishedSourceGraphMeta = {
+  id : Text;
+  name : Text;
+  creator : Principal;
+  creatorName : Text;
+  publishedAt : Int;
+  nodeCount : Nat;
+  edgeCount : Nat;
+  hierarchyEdgeCount : Nat;
+  attributeCount : Nat;
+  sourcesCount : ?Nat;
+  extensionLog : [OldExtensionEntry];
+  artworkDataUrl : ?Text;
+  terrainParams : ?Text;
+  authors : [Text];
 };
 
-type CreditedContribution = {
-  contributionId : Text;
-  description : Text;
-  payer : Principal;
-  buzzAmount : Int;
-  earned : Int;
-  saveCount : Nat;
-};
-
-type NewTrustTransactionV2 = {
-  saver : Principal;
-  savedAt : Int;
-  saveNumber : Nat;
-  totalBuzzCost : Int;
-  earned : Int;
-  contributionIds : [Text];
-  contributionDetails : [CreditedContribution];
+type NewPublishedSourceGraphMeta = {
+  id : Text;
+  name : Text;
+  creator : Principal;
+  creatorName : Text;
+  publishedAt : Int;
+  nodeCount : Nat;
+  edgeCount : Nat;
+  hierarchyEdgeCount : Nat;
+  attributeCount : Nat;
+  sourcesCount : ?Nat;
+  extensionLog : [NewExtensionEntry];
+  artworkDataUrl : ?Text;
+  terrainParams : ?Text;
+  authors : [Text];
+  comment : Text;
 };
 
 func migration(old : {
-  var trustTransactions : Map.Map<Principal, List.List<OldTrustTransactionV2>>;
+  var publishedSourceGraphs : Map.Map<Text, OldPublishedSourceGraphMeta>;
 }) : {
-  var trustTransactions : Map.Map<Principal, List.List<NewTrustTransactionV2>>;
+  var publishedSourceGraphs : Map.Map<Text, NewPublishedSourceGraphMeta>;
 } {
-  // Migrate trustTransactions (add empty contributionDetails)
-  var migratedTxs = Map.empty<Principal, List.List<NewTrustTransactionV2>>();
-  for ((principal, txList) in old.trustTransactions.entries()) {
-    let newList = List.empty<NewTrustTransactionV2>();
-    for (tx in txList.values()) {
-      newList.add({
-        saver = tx.saver;
-        savedAt = tx.savedAt;
-        saveNumber = tx.saveNumber;
-        totalBuzzCost = tx.totalBuzzCost;
-        earned = tx.earned;
-        contributionIds = tx.contributionIds;
-        contributionDetails = [];
-      });
-    };
-    migratedTxs.add(principal, newList);
+  // Migrate publishedSourceGraphs (add empty comments)
+  let migratedGraphs = Map.empty<Text, NewPublishedSourceGraphMeta>();
+  for ((pid, meta) in old.publishedSourceGraphs.entries()) {
+    let newExtLog = meta.extensionLog.map(func(ext : OldExtensionEntry) : NewExtensionEntry {
+      {
+        extendedAt = ext.extendedAt;
+        extendedBy = ext.extendedBy;
+        extendedByName = ext.extendedByName;
+        addedNodes = ext.addedNodes;
+        addedEdges = ext.addedEdges;
+        addedHierarchyEdges = ext.addedHierarchyEdges;
+        addedAttributes = ext.addedAttributes;
+        addedSources = ext.addedSources;
+        comment = "";
+      }
+    });
+    migratedGraphs.add(pid, {
+      id = meta.id;
+      name = meta.name;
+      creator = meta.creator;
+      creatorName = meta.creatorName;
+      publishedAt = meta.publishedAt;
+      nodeCount = meta.nodeCount;
+      edgeCount = meta.edgeCount;
+      hierarchyEdgeCount = meta.hierarchyEdgeCount;
+      attributeCount = meta.attributeCount;
+      sourcesCount = meta.sourcesCount;
+      extensionLog = newExtLog;
+      artworkDataUrl = meta.artworkDataUrl;
+      terrainParams = meta.terrainParams;
+      authors = meta.authors;
+      comment = "";
+    });
   };
 
-  { var trustTransactions = migratedTxs };
+  { var publishedSourceGraphs = migratedGraphs };
 };

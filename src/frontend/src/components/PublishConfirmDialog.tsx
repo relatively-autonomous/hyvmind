@@ -15,6 +15,8 @@ interface Props {
   graphName: string;
   isPublished: boolean;
   isLoading: boolean;
+  comment: string;
+  onCommentChange: (value: string) => void;
 }
 
 function NodeTypeBadge({ type }: { type: string }) {
@@ -145,6 +147,8 @@ export default function PublishConfirmDialog({
   graphName,
   isPublished,
   isLoading,
+  comment,
+  onCommentChange,
 }: Props) {
   const [showCostBreakdown, setShowCostBreakdown] = useState(false);
 
@@ -324,6 +328,40 @@ export default function PublishConfirmDialog({
                 </div>
               </div>
             )}
+          </div>
+
+          {/* One-line publication / extension comment */}
+          <div
+            className="px-3 py-2 border border-dashed border-border space-y-1.5"
+            data-ocid="publish_dialog.comment_section"
+          >
+            <label
+              htmlFor="publish-comment-input"
+              className="block text-xs text-foreground"
+            >
+              {isPublished
+                ? "Add a one-line comment for this extension"
+                : "Add a one-line comment for this publication"}
+            </label>
+            <input
+              id="publish-comment-input"
+              type="text"
+              value={comment}
+              onChange={(e) =>
+                onCommentChange(e.target.value.replace(/[\r\n]+/g, " "))
+              }
+              maxLength={200}
+              placeholder={
+                isPublished
+                  ? "What does this extension add?"
+                  : "What is this curation about?"
+              }
+              className="w-full bg-background border border-dashed border-border px-3 py-2 text-xs text-foreground font-mono focus:outline-none focus:border-foreground"
+              data-ocid="publish_dialog.comment_input"
+            />
+            <p className="text-xs text-muted-foreground">
+              Shown next to your name on the public card.
+            </p>
           </div>
 
           {noChanges && (

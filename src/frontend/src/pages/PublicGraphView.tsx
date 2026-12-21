@@ -103,8 +103,18 @@ function GraphCardWithSave({ meta, onView, onSave }: GraphCardWithSaveProps) {
       </div>
 
       {/* Core line */}
-      <div className="font-mono text-xs text-muted-foreground mb-1">
-        Core &mdash; {fmtPrincipal(meta.creator)} &mdash; {date}
+      <div className="font-mono text-xs text-muted-foreground mb-1 flex flex-wrap items-baseline gap-x-2">
+        <span>
+          Core &mdash; {fmtPrincipal(meta.creator)} &mdash; {date}
+        </span>
+        {meta.comment && (
+          <span
+            className="text-foreground font-semibold"
+            data-ocid="public_graph.core_comment"
+          >
+            &ldquo;{meta.comment}&rdquo;
+          </span>
+        )}
       </div>
 
       {/* Stats */}
@@ -127,6 +137,14 @@ function GraphCardWithSave({ meta, onView, onSave }: GraphCardWithSaveProps) {
                 className="font-mono text-xs text-muted-foreground"
               >
                 Extension #{i + 1} &mdash; {fmtPrincipal(entry.extendedBy)}{" "}
+                {entry.comment && (
+                  <span
+                    className="text-foreground font-semibold"
+                    data-ocid={`public_graph.extension_comment.${i}`}
+                  >
+                    &ldquo;{entry.comment}&rdquo;{" "}
+                  </span>
+                )}
                 &mdash; {extDate} &mdash; +{Number(entry.addedNodes)} nodes, +
                 {Number(entry.addedEdges)} edges
               </li>

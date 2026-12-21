@@ -151,6 +151,7 @@ export interface ExtensionEntry {
     addedNodes: bigint;
     extendedByName: string;
     addedSources?: bigint;
+    comment: string;
     addedAttributes: bigint;
     extendedAt: Time;
     extendedBy: Principal;
@@ -329,6 +330,7 @@ export interface PublishedSourceGraphMeta {
     publishedAt: Time;
     attributeCount: bigint;
     creatorName: string;
+    comment: string;
     edgeCount: bigint;
     authors: Array<string>;
     sourcesCount?: bigint;
@@ -664,7 +666,7 @@ export interface backendInterface {
         __kind__: "err";
         err: string;
     }>;
-    commitPublishSourceGraph(input: PublishSourceGraphInput, existingMappings: Array<[string, NodeId]>): Promise<PublishCommitResult>;
+    commitPublishSourceGraph(input: PublishSourceGraphInput, existingMappings: Array<[string, NodeId]>, comment: string): Promise<PublishCommitResult>;
     commitXyzWrite(writerXyz: Principal, writeId: string, expectedDigest: string, mutualFollowXyz: Array<Principal>, input: XyzPostInput): Promise<XyzCommitResult>;
     confirmLink(code: string, xyzPrincipal: Principal): Promise<{
         __kind__: "ok";
@@ -1009,17 +1011,17 @@ export class Backend implements backendInterface {
             return from_candid_variant_n1(this._uploadFile, this._downloadFile, result);
         }
     }
-    async commitPublishSourceGraph(arg0: PublishSourceGraphInput, arg1: Array<[string, NodeId]>): Promise<PublishCommitResult> {
+    async commitPublishSourceGraph(arg0: PublishSourceGraphInput, arg1: Array<[string, NodeId]>, arg2: string): Promise<PublishCommitResult> {
         if (this.processError) {
             try {
-                const result = await this.actor.commitPublishSourceGraph(to_candid_PublishSourceGraphInput_n4(this._uploadFile, this._downloadFile, arg0), arg1);
+                const result = await this.actor.commitPublishSourceGraph(to_candid_PublishSourceGraphInput_n4(this._uploadFile, this._downloadFile, arg0), arg1, arg2);
                 return from_candid_PublishCommitResult_n9(this._uploadFile, this._downloadFile, result);
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
-            const result = await this.actor.commitPublishSourceGraph(to_candid_PublishSourceGraphInput_n4(this._uploadFile, this._downloadFile, arg0), arg1);
+            const result = await this.actor.commitPublishSourceGraph(to_candid_PublishSourceGraphInput_n4(this._uploadFile, this._downloadFile, arg0), arg1, arg2);
             return from_candid_PublishCommitResult_n9(this._uploadFile, this._downloadFile, result);
         }
     }
@@ -2976,6 +2978,7 @@ function from_candid_record_n50(_uploadFile: (file: ExternalBlob) => Promise<Uin
     publishedAt: _Time;
     attributeCount: bigint;
     creatorName: string;
+    comment: string;
     edgeCount: bigint;
     authors: Array<string>;
     sourcesCount: [] | [bigint];
@@ -2991,6 +2994,7 @@ function from_candid_record_n50(_uploadFile: (file: ExternalBlob) => Promise<Uin
     publishedAt: Time;
     attributeCount: bigint;
     creatorName: string;
+    comment: string;
     edgeCount: bigint;
     authors: Array<string>;
     sourcesCount?: bigint;
@@ -3007,6 +3011,7 @@ function from_candid_record_n50(_uploadFile: (file: ExternalBlob) => Promise<Uin
         publishedAt: value.publishedAt,
         attributeCount: value.attributeCount,
         creatorName: value.creatorName,
+        comment: value.comment,
         edgeCount: value.edgeCount,
         authors: value.authors,
         sourcesCount: record_opt_to_undefined(from_candid_opt_n54(_uploadFile, _downloadFile, value.sourcesCount)),
@@ -3020,6 +3025,7 @@ function from_candid_record_n53(_uploadFile: (file: ExternalBlob) => Promise<Uin
     addedNodes: bigint;
     extendedByName: string;
     addedSources: [] | [bigint];
+    comment: string;
     addedAttributes: bigint;
     extendedAt: _Time;
     extendedBy: Principal;
@@ -3029,6 +3035,7 @@ function from_candid_record_n53(_uploadFile: (file: ExternalBlob) => Promise<Uin
     addedNodes: bigint;
     extendedByName: string;
     addedSources?: bigint;
+    comment: string;
     addedAttributes: bigint;
     extendedAt: Time;
     extendedBy: Principal;
@@ -3039,6 +3046,7 @@ function from_candid_record_n53(_uploadFile: (file: ExternalBlob) => Promise<Uin
         addedNodes: value.addedNodes,
         extendedByName: value.extendedByName,
         addedSources: record_opt_to_undefined(from_candid_opt_n54(_uploadFile, _downloadFile, value.addedSources)),
+        comment: value.comment,
         addedAttributes: value.addedAttributes,
         extendedAt: value.extendedAt,
         extendedBy: value.extendedBy,

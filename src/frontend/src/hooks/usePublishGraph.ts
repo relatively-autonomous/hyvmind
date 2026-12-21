@@ -129,6 +129,7 @@ export function usePublishGraph() {
   async function commit(
     graph: SourceGraph,
     isUpdate: boolean,
+    comment = "",
   ): Promise<PublishCommitResult> {
     if (!actor) throw new Error("Actor not available");
     setIsPublishing(true);
@@ -156,6 +157,7 @@ export function usePublishGraph() {
       const rawResult = (await actor.commitPublishSourceGraph(
         input,
         existingMappings,
+        comment.trim(),
       )) as
         | {
             __kind__: "success";
