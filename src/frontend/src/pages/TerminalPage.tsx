@@ -17,6 +17,7 @@ import {
   getSourceGraphsSnapshot,
 } from "../hooks/useSourceGraphs";
 import { generateTerrainArtwork } from "../utils/perlinTerrainGenerator";
+import { fetchPublishedGraphData } from "../utils/publishedGraphData";
 import { executeArchiveCommand } from "../utils/terminalCommands";
 import {
   formatArchiveMissingNameError,
@@ -676,17 +677,17 @@ export default function TerminalPage() {
               (a, b) => Number(b.publishedAt) - Number(a.publishedAt),
             );
             const mostRecent = sorted[0];
-            const graphResult = await actor.getPublishedSourceGraph(
+            const graphData = await fetchPublishedGraphData(
+              actor,
               mostRecent.id,
             );
-            if (!graphResult || !graphResult[0]) {
+            if (!graphData) {
               addMessage(
                 "error",
                 formatDebugError(`Could not load graph: ${mostRecent.id}`),
               );
               break;
             }
-            const graphData = graphResult[0];
             const found = graphData.interpretationTokens?.find(
               (it: { title: string }) => it.title === nodeName,
             );
@@ -771,9 +772,8 @@ export default function TerminalPage() {
               break;
             }
             for (const meta of metas) {
-              const graphResult = await actor.getPublishedSourceGraph(meta.id);
-              if (!graphResult || !graphResult[0]) continue;
-              const gd = graphResult[0];
+              const gd = await fetchPublishedGraphData(actor, meta.id);
+              if (!gd) continue;
               const rootCuration = gd.curations?.[0];
               addMessage(
                 "normal",
@@ -1434,9 +1434,32 @@ export default function TerminalPage() {
         return;
       }
       const buzzArg = (argument || "").trim();
+      if (buzzArg.toLowerCase() === "special") {
+        try {
+          type BuzzAdminActor = {
+            generateSpecialBuzzCode: (validDays: bigint) => Promise<string>;
+          };
+          const code = await (
+            actor as unknown as BuzzAdminActor
+          ).generateSpecialBuzzCode(7n);
+          addMessage(
+            "success",
+            `Generated 50,000 Buzz invite code (valid for 7 days):\n  ${code}`,
+          );
+        } catch (e) {
+          addMessage(
+            "error",
+            `Failed to generate special invite code: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+        return;
+      }
       const buzzMatch = buzzArg.match(/^(\d+)\s*,?\s*(\d+)$/);
       if (!buzzMatch) {
-        addMessage("error", "Usage: /buzz <count>,<days>\nExample: /buzz 5,7");
+        addMessage(
+          "error",
+          "Usage: /buzz <count>,<days> or /buzz special\nExample: /buzz 5,7",
+        );
         return;
       }
       const buzzCount = Number.parseInt(buzzMatch[1], 10);

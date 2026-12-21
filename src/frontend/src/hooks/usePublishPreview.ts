@@ -1,20 +1,21 @@
 import { useActor } from "@caffeineai/core-infrastructure";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { createActor } from "../backend";
 import type {
   EdgeOperation as BackendEdgeOperation,
   NodeOperation as BackendNodeOperation,
-  PublishPreviewResult as BackendPublishPreviewResult,
+  StagedPublishPreview as BackendStagedPublishPreview,
   backendInterface,
 } from "../backend";
 import type {
   AttributeChange,
   EdgeOperation,
   NodeOperation,
-  PublishPreviewResult,
   SourceGraph,
   SourceRef,
+  StagedPublishPreview,
 } from "../types/sourceGraph";
+import { stagePublishInput } from "../utils/publishStaging";
 import { sourceGraphToInput } from "./usePublishGraph";
 import { usePublishMappings } from "./usePublishMappings";
 
@@ -77,29 +78,31 @@ function mapEdgeOperation(raw: BackendEdgeOperation): EdgeOperation {
   };
 }
 
-// Map the full backend PublishPreviewResult to the frontend type
-function mapPreviewResult(
-  raw: BackendPublishPreviewResult,
-): PublishPreviewResult {
+function mapStagedPreview(
+  raw: BackendStagedPublishPreview,
+): StagedPublishPreview {
   return {
-    nodeOperations: raw.nodeOperations.map(mapNodeOperation),
-    edgeOperations: raw.edgeOperations.map(mapEdgeOperation),
     summary: {
       nodesToCreate: Number(raw.summary.nodesToCreate),
       nodesToUpdate: Number(raw.summary.nodesToUpdate),
       edgesToCreate: Number(raw.summary.edgesToCreate),
       edgesToUpdate: Number(raw.summary.edgesToUpdate),
       hierarchyEdgesToCreate: Number(raw.summary.hierarchyEdgesToCreate),
-      attributesToCreate: Number(
-        (raw.summary as unknown as { attributesAdded?: bigint })
-          .attributesAdded ?? 0n,
-      ),
-      sourcesToCreate: Number(
-        (raw.summary as unknown as { sourcesAdded?: bigint }).sourcesAdded ??
-          0n,
-      ),
+      attributesToCreate: Number(raw.summary.attributesAdded),
+      sourcesToCreate: Number(raw.summary.sourcesAdded),
     },
-    buzzCost: Number((raw as unknown as { buzzCost?: bigint }).buzzCost ?? 0n),
+    buzzCost: Number(raw.buzzCost),
+    perTypeCreates: {
+      curation: Number(raw.perTypeCreates.curation),
+      swarm: Number(raw.perTypeCreates.swarm),
+      location: Number(raw.perTypeCreates.location),
+      lawEntity: Number(raw.perTypeCreates.lawEntity),
+      interpEntity: Number(raw.perTypeCreates.interpEntity),
+    },
+    nodeOperationCount: Number(raw.nodeOperationCount),
+    edgeOperationCount: Number(raw.edgeOperationCount),
+    nodeOpsWithAttributesCount: Number(raw.nodeOpsWithAttributesCount),
+    nodeOpsWithSourcesCount: Number(raw.nodeOpsWithSourcesCount),
   };
 }
 
@@ -107,55 +110,130 @@ export function usePublishPreview() {
   const { actor: _rawActor } = useActor(createActor);
   const actor = _rawActor as backendInterface | null;
   const [previewResult, setPreviewResult] =
-    useState<PublishPreviewResult | null>(null);
+    useState<StagedPublishPreview | null>(null);
+  const [stagingId, setStagingId] = useState<string | null>(null);
+  const stagingIdRef = useRef<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [cachedGraphId, setCachedGraphId] = useState<string | null>(null);
   const { getMappingsObject } = usePublishMappings();
 
-  async function preview(graph: SourceGraph): Promise<PublishPreviewResult> {
-    if (cachedGraphId === graph.id && previewResult) return previewResult;
+  const discardStagingId = useCallback(
+    (id: string | null) => {
+      if (id && actor) {
+        void actor.discardPublishStaging(id).catch(() => {
+          // Staging entries also expire on the backend.
+        });
+      }
+    },
+    [actor],
+  );
+
+  async function preview(graph: SourceGraph): Promise<StagedPublishPreview> {
     if (!actor) throw new Error("Actor not available");
 
     setIsLoading(true);
+    setProgress(0);
     setError(null);
+
+    const previousStagingId = stagingIdRef.current;
+    if (previousStagingId) {
+      stagingIdRef.current = null;
+      setStagingId(null);
+      discardStagingId(previousStagingId);
+    }
+
+    let createdStagingId: string | null = null;
     try {
-      const mappingsObj = getMappingsObject(graph.id);
-      const existingMappings: [string, string][] = Object.entries(mappingsObj);
       const input = sourceGraphToInput(graph);
-      const raw = await actor.previewPublishSourceGraph(
+      const existingMappings = Object.entries(getMappingsObject(graph.id));
+      createdStagingId = await stagePublishInput(
+        actor,
         input,
         existingMappings,
+        setProgress,
       );
-      const mapped = mapPreviewResult(raw);
+      const raw = await actor.previewStagedPublish(createdStagingId);
+      const mapped = mapStagedPreview(raw);
+      setProgress(100);
+      stagingIdRef.current = createdStagingId;
+      setStagingId(createdStagingId);
       setPreviewResult(mapped);
-      setCachedGraphId(graph.id);
       return mapped;
     } catch (e: unknown) {
+      if (createdStagingId) {
+        discardStagingId(createdStagingId);
+      }
       const msg = e instanceof Error ? e.message : String(e);
       setError(msg);
       throw e;
     } finally {
       setIsLoading(false);
+      setProgress(0);
     }
   }
 
-  function invalidateCache() {
-    setPreviewResult(null);
-    setCachedGraphId(null);
-    setError(null);
-  }
+  const loadPreviewDetails = useCallback(async () => {
+    const id = stagingIdRef.current;
+    if (!actor || !id) {
+      throw new Error("Preview not available");
+    }
 
-  function hasCache(graphId: string): boolean {
-    return cachedGraphId === graphId && previewResult !== null;
+    const loadNodes = async () => {
+      const ops: NodeOperation[] = [];
+      let offset = 0;
+      while (true) {
+        const page = await actor.getStagedPreviewNodeOps(id, BigInt(offset));
+        ops.push(...page.ops.map(mapNodeOperation));
+        const nextOffset = Number(page.nextOffset);
+        if (page.ops.length === 0 || nextOffset <= offset) break;
+        offset = nextOffset;
+      }
+      return ops;
+    };
+
+    const loadEdges = async () => {
+      const ops: EdgeOperation[] = [];
+      let offset = 0;
+      while (true) {
+        const page = await actor.getStagedPreviewEdgeOps(id, BigInt(offset));
+        ops.push(...page.ops.map(mapEdgeOperation));
+        const nextOffset = Number(page.nextOffset);
+        if (page.ops.length === 0 || nextOffset <= offset) break;
+        offset = nextOffset;
+      }
+      return ops;
+    };
+
+    const [nodeOperations, edgeOperations] = await Promise.all([
+      loadNodes(),
+      loadEdges(),
+    ]);
+    return { nodeOperations, edgeOperations };
+  }, [actor]);
+
+  const discardCurrentStaging = useCallback(() => {
+    const id = stagingIdRef.current;
+    stagingIdRef.current = null;
+    setStagingId(null);
+    setPreviewResult(null);
+    discardStagingId(id);
+  }, [discardStagingId]);
+
+  function invalidateCache() {
+    discardCurrentStaging();
+    setError(null);
   }
 
   return {
     previewResult,
+    stagingId,
     isLoading,
     error,
     preview,
+    progress,
+    loadPreviewDetails,
+    discardCurrentStaging,
     invalidateCache,
-    hasCache,
   };
 }

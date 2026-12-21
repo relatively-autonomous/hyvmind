@@ -124,90 +124,116 @@ export function usePublishGraph() {
   const [lastResult, setLastResult] = useState<PublishCommitResult | null>(
     null,
   );
-  const { getMappingsObject, saveMappings, getMappings } = usePublishMappings();
+  const { saveMappings, getMappings } = usePublishMappings();
+
+  async function fetchCommittedMappings(
+    activeActor: backendInterface,
+    stagingId: string,
+  ): Promise<[string, string][]> {
+    const mappings: [string, string][] = [];
+    let offset = 0;
+    while (true) {
+      let page: Awaited<
+        ReturnType<backendInterface["getStagedCommitMappings"]>
+      > | null = null;
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          page = await activeActor.getStagedCommitMappings(
+            stagingId,
+            BigInt(offset),
+          );
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!page) {
+        throw lastErr instanceof Error
+          ? lastErr
+          : new Error("Failed to fetch committed mappings");
+      }
+      mappings.push(...page.mappings);
+      const nextOffset = Number(page.nextOffset);
+      if (page.mappings.length === 0 || nextOffset <= offset) break;
+      offset = nextOffset;
+    }
+    return mappings;
+  }
 
   async function commit(
     graph: SourceGraph,
     isUpdate: boolean,
     comment = "",
+    stagingId: string | null = null,
   ): Promise<PublishCommitResult> {
     if (!actor) throw new Error("Actor not available");
+    if (!stagingId) {
+      return {
+        type: "error",
+        message: "Publish preview expired; reopen preview.",
+        failedAt: null,
+      };
+    }
     setIsPublishing(true);
     setError(null);
 
     try {
-      const mappingsObj = getMappingsObject(graph.id);
-      const existingMappings: [string, string][] = Object.entries(mappingsObj);
-      console.log("🔵 [PUBLISH] commit() called");
-      console.log("🔵 [PUBLISH] graph.nodes count:", graph.nodes.length);
-      console.log("🔵 [PUBLISH] graph.edges count:", graph.edges.length);
-      console.log(
-        "🔵 [PUBLISH] full edges:",
-        JSON.stringify(graph.edges, null, 2),
-      );
-      console.log("🔵 [PUBLISH] isUpdate:", isUpdate);
-      console.log("🔵 [PUBLISH] existingMappings:", existingMappings);
-      const input = sourceGraphToInput(graph);
-      console.log("🔵 [PUBLISH] input.nodes count:", input.nodes.length);
-      console.log("🔵 [PUBLISH] input.edges count:", input.edges.length);
-      console.log(
-        "🔵 [PUBLISH] full input.edges:",
-        JSON.stringify(input.edges, null, 2),
-      );
-      const rawResult = (await actor.commitPublishSourceGraph(
-        input,
-        existingMappings,
+      const rawResult = await actor.commitStagedPublish(
+        stagingId,
         comment.trim(),
-      )) as
-        | {
-            __kind__: "success";
-            success: {
-              publishedSourceGraphId?: string;
-              message: string;
-              nodeMappings: [string, string][];
-              buzzCost: bigint;
-            };
-          }
-        | {
-            __kind__: "error";
-            error: {
-              message: string;
-              failedAt?: { name: string; nodeType: string };
-            };
-          };
+      );
 
       let result: PublishCommitResult;
 
       if (rawResult.__kind__ === "success") {
+        const success = rawResult.success;
+        let nodeMappings: [string, string][] = [];
+        try {
+          nodeMappings = await fetchCommittedMappings(actor, stagingId);
+        } catch (mapErr) {
+          console.warn("[PUBLISH] Failed to fetch committed mappings:", mapErr);
+        }
+        try {
+          await actor.discardPublishStaging(stagingId);
+        } catch {
+          // Staging entries also expire on the backend.
+        }
+
         result = {
           type: "success",
-          nodeMappings: rawResult.success.nodeMappings,
-          message: rawResult.success.message,
-          publishedSourceGraphId: rawResult.success.publishedSourceGraphId,
-          buzzCost: Number(rawResult.success.buzzCost),
+          nodeMappings,
+          message: success.message,
+          publishedSourceGraphId: success.publishedSourceGraphId,
+          buzzCost: Number(success.buzzCost),
         };
 
-        const newMappings: PublishedNodeInfo[] =
-          rawResult.success.nodeMappings.map(([localName, backendId]) => ({
+        const nodeTypeById = new Map<string, string>();
+        for (const node of graph.nodes) {
+          nodeTypeById.set(node.id ?? node.name, node.nodeType);
+        }
+        const newMappings: PublishedNodeInfo[] = nodeMappings.map(
+          ([localName, backendId]) => ({
             localName,
             backendId,
-            nodeType:
-              graph.nodes.find((n) => (n.id ?? n.name) === localName)
-                ?.nodeType ?? "unknown",
+            nodeType: nodeTypeById.get(localName) ?? "unknown",
             publishedAt: Date.now(),
-          }));
+          }),
+        );
 
-        if (!isUpdate) {
-          saveMappings(graph.id, newMappings);
-        } else {
-          const existing = getMappings(graph.id);
-          const merged = [
-            ...existing.filter(
-              (e) => !newMappings.find((n) => n.localName === e.localName),
-            ),
-            ...newMappings,
-          ];
-          saveMappings(graph.id, merged);
+        if (newMappings.length > 0) {
+          if (!isUpdate) {
+            saveMappings(graph.id, newMappings);
+          } else {
+            const existing = getMappings(graph.id);
+            const merged = [
+              ...existing.filter(
+                (e) => !newMappings.find((n) => n.localName === e.localName),
+              ),
+              ...newMappings,
+            ];
+            saveMappings(graph.id, merged);
+          }
         }
 
         queryClient.invalidateQueries({ queryKey: ["graphData"] });
@@ -216,8 +242,8 @@ export function usePublishGraph() {
         queryClient.invalidateQueries({ queryKey: ["myBuzzBalance"] });
 
         // After a brand-new publish, generate terrain artwork in the background
-        if (!isUpdate && rawResult.success.publishedSourceGraphId) {
-          const graphId = rawResult.success.publishedSourceGraphId;
+        if (!isUpdate && success.publishedSourceGraphId) {
+          const graphId = success.publishedSourceGraphId;
           const graphName = graph.name;
           const actorRef = actor;
           setTimeout(async () => {

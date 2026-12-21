@@ -51,9 +51,13 @@ export default function SourcesView() {
   const {
     preview,
     previewResult,
+    stagingId: previewStagingId,
     isLoading: isPreviewLoading,
+    progress: previewProgress,
     error: previewError,
     invalidateCache,
+    loadPreviewDetails,
+    discardCurrentStaging,
   } = usePublishPreview();
   const { isPublished, getMappings } = usePublishMappings();
 
@@ -65,6 +69,7 @@ export default function SourcesView() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [publishComment, setPublishComment] = useState("");
   const [previewGraph, setPreviewGraph] = useState<SourceGraph | null>(null);
+  const [showPublishProgress, setShowPublishProgress] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [commitSuccessId, setCommitSuccessId] = useState<string | null>(null);
   const [ontologyTurtle, setOntologyTurtle] = useState<string | null>(null);
@@ -238,8 +243,20 @@ export default function SourcesView() {
     setTimeout(() => setCopiedOntology(false), 2000);
   };
 
+  useEffect(() => {
+    if (!isPreviewLoading) {
+      setShowPublishProgress(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setShowPublishProgress(true);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [isPreviewLoading]);
+
   const handlePublish = async (graph: SourceGraph) => {
     setPreviewGraph(graph);
+    setShowPublishProgress(false);
     setPublishComment("");
     setCommitError(null);
     invalidateCache();
@@ -256,12 +273,18 @@ export default function SourcesView() {
     const isUpdate = isPublished(previewGraph.id);
     setCommitError(null);
     try {
-      const result = await commit(previewGraph, isUpdate, publishComment);
+      const result = await commit(
+        previewGraph,
+        isUpdate,
+        publishComment,
+        previewStagingId,
+      );
       if (result.type === "success") {
         setIsDialogOpen(false);
         setCommitSuccessId(previewGraph.id);
         setPreviewGraph(null);
         setPublishComment("");
+        discardCurrentStaging();
         toast.success(
           `Graph ${isUpdate ? "updated" : "published"} successfully. ` +
             `${(result.buzzCost / 10).toFixed(1)} Buzz deducted.`,
@@ -515,19 +538,42 @@ export default function SourcesView() {
                     >
                       view
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handlePublish(graph)}
-                      disabled={isPublishing || isPreviewLoading}
-                      className="text-xs border border-dashed border-border px-2 py-1 text-foreground hover:text-accent-foreground hover:border-foreground hover:bg-accent transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                      data-ocid={`sources.publish_button.${graph.id}`}
-                    >
-                      {isPreviewLoading && previewGraph?.id === graph.id
-                        ? "previewing..."
-                        : published
-                          ? "update"
-                          : "publish"}
-                    </button>
+                    {isPreviewLoading &&
+                    previewGraph?.id === graph.id &&
+                    showPublishProgress ? (
+                      <div
+                        role="progressbar"
+                        aria-label="Previewing publish"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={previewProgress}
+                        tabIndex={0}
+                        className="relative overflow-hidden text-xs border border-dashed border-border px-3 py-1 min-w-[128px] text-center text-foreground"
+                        data-ocid={`sources.publish_progress.${graph.id}`}
+                      >
+                        <div
+                          className="absolute inset-y-0 left-0 bg-foreground/20 transition-[width] duration-150"
+                          style={{ width: `${previewProgress}%` }}
+                        />
+                        <span className="relative z-10 tabular-nums">
+                          {previewProgress}%
+                        </span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handlePublish(graph)}
+                        disabled={isPublishing || isPreviewLoading}
+                        className="text-xs border border-dashed border-border px-2 py-1 text-foreground hover:text-accent-foreground hover:border-foreground hover:bg-accent transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        data-ocid={`sources.publish_button.${graph.id}`}
+                      >
+                        {isPreviewLoading && previewGraph?.id === graph.id
+                          ? "previewing..."
+                          : published
+                            ? "update"
+                            : "publish"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => handleDeleteRequest(graph.id)}
@@ -594,6 +640,7 @@ export default function SourcesView() {
               setIsDialogOpen(false);
               setPreviewGraph(null);
               setPublishComment("");
+              discardCurrentStaging();
             }}
             onConfirm={handleConfirm}
             previewResult={previewResult}
@@ -602,6 +649,7 @@ export default function SourcesView() {
             isLoading={isPublishing || isPreviewLoading}
             comment={publishComment}
             onCommentChange={setPublishComment}
+            loadPreviewDetails={loadPreviewDetails}
           />
         )}
       </div>

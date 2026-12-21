@@ -11,6 +11,7 @@ type OldExtensionEntry = {
   addedHierarchyEdges : Nat;
   addedAttributes : Nat;
   addedSources : ?Nat;
+  comment : Text;
 };
 
 type NewExtensionEntry = {
@@ -40,6 +41,7 @@ type OldPublishedSourceGraphMeta = {
   artworkDataUrl : ?Text;
   terrainParams : ?Text;
   authors : [Text];
+  comment : Text;
 };
 
 type NewPublishedSourceGraphMeta = {
@@ -78,7 +80,7 @@ func migration(old : {
         addedHierarchyEdges = ext.addedHierarchyEdges;
         addedAttributes = ext.addedAttributes;
         addedSources = ext.addedSources;
-        comment = "";
+        comment = ext.comment;
       }
     });
     migratedGraphs.add(pid, {
@@ -96,7 +98,7 @@ func migration(old : {
       artworkDataUrl = meta.artworkDataUrl;
       terrainParams = meta.terrainParams;
       authors = meta.authors;
-      comment = "";
+      comment = meta.comment;
     });
   };
 

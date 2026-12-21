@@ -5,4 +5,5 @@ export interface BuzzBackendExtensions {
   redeemBuzzSecret(secret: string): Promise<{ ok: string } | { err: string }>;
   getMyBuzzBalance(): Promise<bigint>;
   generateInviteCodes(count: bigint, validDays: bigint): Promise<string[]>;
+  generateSpecialBuzzCode(validDays: bigint): Promise<string>;
 }

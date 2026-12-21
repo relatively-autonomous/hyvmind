@@ -9,18 +9,17 @@
 import { IDL } from '@icp-sdk/core/candid';
 
 export const GraphNode = IDL.Rec();
-export const NodeId = IDL.Text;
-export const UserRole = IDL.Variant({
-  'admin' : IDL.Null,
-  'user' : IDL.Null,
-  'guest' : IDL.Null,
-});
 export const SourceGraphEdgeInput = IDL.Record({
   'sourceName' : IDL.Text,
   'bidirectional' : IDL.Bool,
   'targetName' : IDL.Text,
   'edgeLabel' : IDL.Text,
 });
+export const PublishStagingResult = IDL.Variant({
+  'ok' : IDL.Null,
+  'err' : IDL.Text,
+});
+export const NodeId = IDL.Text;
 export const SourceRef = IDL.Record({ 'url' : IDL.Text, 'name' : IDL.Text });
 export const SourceGraphNodeInput = IDL.Record({
   'id' : IDL.Opt(IDL.Text),
@@ -32,6 +31,11 @@ export const SourceGraphNodeInput = IDL.Record({
   'sources' : IDL.Vec(SourceRef),
   'parentName' : IDL.Opt(IDL.Text),
   'nodeType' : IDL.Text,
+});
+export const UserRole = IDL.Variant({
+  'admin' : IDL.Null,
+  'user' : IDL.Null,
+  'guest' : IDL.Null,
 });
 export const PublishSourceGraphInput = IDL.Record({
   'edges' : IDL.Vec(SourceGraphEdgeInput),
@@ -49,6 +53,20 @@ export const PublishCommitResult = IDL.Variant({
     'buzzCost' : IDL.Int,
     'message' : IDL.Text,
     'nodeMappings' : IDL.Vec(IDL.Tuple(IDL.Text, NodeId)),
+  }),
+});
+export const StagedPublishCommitResult = IDL.Variant({
+  'error' : IDL.Record({
+    'message' : IDL.Text,
+    'failedAt' : IDL.Opt(
+      IDL.Record({ 'name' : IDL.Text, 'nodeType' : IDL.Text })
+    ),
+  }),
+  'success' : IDL.Record({
+    'publishedSourceGraphId' : IDL.Opt(IDL.Text),
+    'buzzCost' : IDL.Int,
+    'nodeMappingCount' : IDL.Nat,
+    'message' : IDL.Text,
   }),
 });
 export const XyzRef = IDL.Record({
@@ -327,18 +345,6 @@ export const Curation = IDL.Record({
   'timestamps' : Timestamps,
   'sources' : IDL.Vec(SourceRef),
 });
-GraphNode.fill(
-  IDL.Record({
-    'id' : NodeId,
-    'customAttributes' : IDL.Vec(WeightedAttribute),
-    'children' : IDL.Vec(GraphNode),
-    'jurisdiction' : IDL.Opt(IDL.Text),
-    'sources' : IDL.Vec(SourceRef),
-    'parentId' : IDL.Opt(NodeId),
-    'tokenLabel' : IDL.Text,
-    'nodeType' : IDL.Text,
-  })
-);
 export const Directionality = IDL.Variant({
   'none' : IDL.Null,
   'bidirectional' : IDL.Null,
@@ -395,6 +401,27 @@ export const InterpretationToken = IDL.Record({
   'sources' : IDL.Vec(SourceRef),
   'parentLawTokenId' : NodeId,
 });
+export const PublishedGraphSlice = IDL.Record({
+  'curations' : IDL.Vec(Curation),
+  'edges' : IDL.Vec(GraphEdge),
+  'locations' : IDL.Vec(Location),
+  'swarms' : IDL.Vec(Swarm),
+  'lawTokens' : IDL.Vec(LawToken),
+  'nextCursor' : IDL.Opt(IDL.Nat),
+  'interpretationTokens' : IDL.Vec(InterpretationToken),
+});
+GraphNode.fill(
+  IDL.Record({
+    'id' : NodeId,
+    'customAttributes' : IDL.Vec(WeightedAttribute),
+    'children' : IDL.Vec(GraphNode),
+    'jurisdiction' : IDL.Opt(IDL.Text),
+    'sources' : IDL.Vec(SourceRef),
+    'parentId' : IDL.Opt(NodeId),
+    'tokenLabel' : IDL.Text,
+    'nodeType' : IDL.Text,
+  })
+);
 export const GraphData = IDL.Record({
   'curations' : IDL.Vec(Curation),
   'rootNodes' : IDL.Vec(GraphNode),
@@ -404,6 +431,48 @@ export const GraphData = IDL.Record({
   'swarms' : IDL.Vec(Swarm),
   'lawTokens' : IDL.Vec(LawToken),
   'interpretationTokens' : IDL.Vec(InterpretationToken),
+});
+export const StagedMappingsPage = IDL.Record({
+  'nextOffset' : IDL.Nat,
+  'mappings' : IDL.Vec(IDL.Tuple(IDL.Text, NodeId)),
+});
+export const EdgeOperation = IDL.Record({
+  'action' : IDL.Variant({
+    'create' : IDL.Null,
+    'update' : IDL.Record({ 'newLabels' : IDL.Vec(IDL.Text) }),
+  }),
+  'labels' : IDL.Vec(IDL.Text),
+  'sourceId' : IDL.Opt(NodeId),
+  'sourceName' : IDL.Text,
+  'bidirectional' : IDL.Bool,
+  'targetName' : IDL.Text,
+  'targetId' : IDL.Opt(NodeId),
+});
+export const StagedEdgeOpsPage = IDL.Record({
+  'ops' : IDL.Vec(EdgeOperation),
+  'nextOffset' : IDL.Nat,
+});
+export const AttributeChange = IDL.Record({
+  'key' : IDL.Text,
+  'newValues' : IDL.Vec(IDL.Text),
+  'oldValues' : IDL.Vec(WeightedValue),
+  'newWeightedValues' : IDL.Vec(WeightedValue),
+});
+export const NodeOperation = IDL.Record({
+  'localName' : IDL.Text,
+  'action' : IDL.Variant({
+    'create' : IDL.Null,
+    'update' : IDL.Vec(AttributeChange),
+  }),
+  'sourceChanges' : IDL.Vec(SourceRef),
+  'attributes' : IDL.Vec(IDL.Tuple(IDL.Text, IDL.Vec(IDL.Text))),
+  'backendId' : IDL.Opt(NodeId),
+  'parentName' : IDL.Opt(IDL.Text),
+  'nodeType' : IDL.Text,
+});
+export const StagedNodeOpsPage = IDL.Record({
+  'ops' : IDL.Vec(NodeOperation),
+  'nextOffset' : IDL.Nat,
 });
 export const TutorialQuestion = IDL.Record({
   'contact' : IDL.Opt(IDL.Text),
@@ -450,36 +519,6 @@ export const HttpResponse = IDL.Record({
   'headers' : IDL.Vec(IDL.Tuple(IDL.Text, IDL.Text)),
   'status_code' : IDL.Nat16,
 });
-export const EdgeOperation = IDL.Record({
-  'action' : IDL.Variant({
-    'create' : IDL.Null,
-    'update' : IDL.Record({ 'newLabels' : IDL.Vec(IDL.Text) }),
-  }),
-  'labels' : IDL.Vec(IDL.Text),
-  'sourceId' : IDL.Opt(NodeId),
-  'sourceName' : IDL.Text,
-  'bidirectional' : IDL.Bool,
-  'targetName' : IDL.Text,
-  'targetId' : IDL.Opt(NodeId),
-});
-export const AttributeChange = IDL.Record({
-  'key' : IDL.Text,
-  'newValues' : IDL.Vec(IDL.Text),
-  'oldValues' : IDL.Vec(WeightedValue),
-  'newWeightedValues' : IDL.Vec(WeightedValue),
-});
-export const NodeOperation = IDL.Record({
-  'localName' : IDL.Text,
-  'action' : IDL.Variant({
-    'create' : IDL.Null,
-    'update' : IDL.Vec(AttributeChange),
-  }),
-  'sourceChanges' : IDL.Vec(SourceRef),
-  'attributes' : IDL.Vec(IDL.Tuple(IDL.Text, IDL.Vec(IDL.Text))),
-  'backendId' : IDL.Opt(NodeId),
-  'parentName' : IDL.Opt(IDL.Text),
-  'nodeType' : IDL.Text,
-});
 export const PublishPreviewResult = IDL.Record({
   'buzzCost' : IDL.Int,
   'summary' : IDL.Record({
@@ -493,6 +532,29 @@ export const PublishPreviewResult = IDL.Record({
   }),
   'edgeOperations' : IDL.Vec(EdgeOperation),
   'nodeOperations' : IDL.Vec(NodeOperation),
+});
+export const StagedPublishPreview = IDL.Record({
+  'edgeOperationCount' : IDL.Nat,
+  'buzzCost' : IDL.Int,
+  'nodeOpsWithAttributesCount' : IDL.Nat,
+  'summary' : IDL.Record({
+    'hierarchyEdgesToCreate' : IDL.Nat,
+    'edgesToCreate' : IDL.Nat,
+    'edgesToUpdate' : IDL.Nat,
+    'attributesAdded' : IDL.Nat,
+    'sourcesAdded' : IDL.Nat,
+    'nodesToCreate' : IDL.Nat,
+    'nodesToUpdate' : IDL.Nat,
+  }),
+  'nodeOpsWithSourcesCount' : IDL.Nat,
+  'perTypeCreates' : IDL.Record({
+    'lawEntity' : IDL.Nat,
+    'swarm' : IDL.Nat,
+    'interpEntity' : IDL.Nat,
+    'curation' : IDL.Nat,
+    'location' : IDL.Nat,
+  }),
+  'nodeOperationCount' : IDL.Nat,
 });
 export const XyzPreviewResult = IDL.Variant({
   'err' : IDL.Record({ 'kind' : XyzErrKind, 'message' : IDL.Text }),
@@ -533,6 +595,21 @@ export const idlService = IDL.Service({
       [IDL.Variant({ 'ok' : IDL.Null, 'err' : IDL.Text })],
       [],
     ),
+  'appendPublishStagingEdges' : IDL.Func(
+      [IDL.Text, IDL.Vec(SourceGraphEdgeInput)],
+      [PublishStagingResult],
+      [],
+    ),
+  'appendPublishStagingMappings' : IDL.Func(
+      [IDL.Text, IDL.Vec(IDL.Tuple(IDL.Text, NodeId))],
+      [PublishStagingResult],
+      [],
+    ),
+  'appendPublishStagingNodes' : IDL.Func(
+      [IDL.Text, IDL.Vec(SourceGraphNodeInput)],
+      [PublishStagingResult],
+      [],
+    ),
   'approvePluginBinding' : IDL.Func([IDL.Principal], [], []),
   'archiveNode' : IDL.Func([NodeId], [], []),
   'assignCallerUserRole' : IDL.Func([IDL.Principal, UserRole], [], []),
@@ -541,6 +618,7 @@ export const idlService = IDL.Service({
       [IDL.Variant({ 'ok' : IDL.Text, 'err' : IDL.Text })],
       [],
     ),
+  'beginPublishStaging' : IDL.Func([], [IDL.Text], []),
   'clearBlogPassword' : IDL.Func(
       [],
       [IDL.Variant({ 'ok' : IDL.Null, 'err' : IDL.Text })],
@@ -549,6 +627,11 @@ export const idlService = IDL.Service({
   'commitPublishSourceGraph' : IDL.Func(
       [PublishSourceGraphInput, IDL.Vec(IDL.Tuple(IDL.Text, NodeId)), IDL.Text],
       [PublishCommitResult],
+      [],
+    ),
+  'commitStagedPublish' : IDL.Func(
+      [IDL.Text, IDL.Text],
+      [StagedPublishCommitResult],
       [],
     ),
   'commitXyzWrite' : IDL.Func(
@@ -596,10 +679,12 @@ export const idlService = IDL.Service({
       [IDL.Variant({ 'ok' : IDL.Vec(IDL.Nat8), 'err' : IDL.Text })],
       [],
     ),
+  'discardPublishStaging' : IDL.Func([IDL.Text], [], []),
   'ensureContributionsMigrated' : IDL.Func([IDL.Text], [], []),
   'generateApiKey' : IDL.Func([], [IDL.Text], []),
   'generateBuzzSecret' : IDL.Func([IDL.Int], [IDL.Text], []),
   'generateInviteCodes' : IDL.Func([IDL.Nat, IDL.Nat], [IDL.Vec(IDL.Text)], []),
+  'generateSpecialBuzzCode' : IDL.Func([IDL.Nat], [IDL.Text], []),
   'getAllPublishedSourceGraphs' : IDL.Func(
       [],
       [IDL.Vec(PublishedSourceGraphMeta)],
@@ -682,9 +767,34 @@ export const idlService = IDL.Service({
       ['query'],
     ),
   'getPluginBindingStatus' : IDL.Func([], [IDL.Bool], ['query']),
+  'getPublishedGraphPageStarts' : IDL.Func(
+      [IDL.Text],
+      [IDL.Opt(IDL.Vec(IDL.Nat))],
+      ['query'],
+    ),
+  'getPublishedGraphSlice' : IDL.Func(
+      [IDL.Text, IDL.Nat],
+      [IDL.Opt(PublishedGraphSlice)],
+      ['query'],
+    ),
   'getPublishedSourceGraph' : IDL.Func(
       [IDL.Text],
       [IDL.Opt(GraphData)],
+      ['query'],
+    ),
+  'getStagedCommitMappings' : IDL.Func(
+      [IDL.Text, IDL.Nat],
+      [StagedMappingsPage],
+      [],
+    ),
+  'getStagedPreviewEdgeOps' : IDL.Func(
+      [IDL.Text, IDL.Nat],
+      [StagedEdgeOpsPage],
+      ['query'],
+    ),
+  'getStagedPreviewNodeOps' : IDL.Func(
+      [IDL.Text, IDL.Nat],
+      [StagedNodeOpsPage],
       ['query'],
     ),
   'getTelegramConfig' : IDL.Func(
@@ -760,6 +870,7 @@ export const idlService = IDL.Service({
       [PublishPreviewResult],
       [],
     ),
+  'previewStagedPublish' : IDL.Func([IDL.Text], [StagedPublishPreview], []),
   'previewXyzWrite' : IDL.Func(
       [IDL.Principal, IDL.Text, IDL.Vec(IDL.Principal), XyzPostInput],
       [XyzPreviewResult],
@@ -874,18 +985,17 @@ export const idlInitArgs = [];
 
 export const idlFactory = ({ IDL }) => {
   const GraphNode = IDL.Rec();
-  const NodeId = IDL.Text;
-  const UserRole = IDL.Variant({
-    'admin' : IDL.Null,
-    'user' : IDL.Null,
-    'guest' : IDL.Null,
-  });
   const SourceGraphEdgeInput = IDL.Record({
     'sourceName' : IDL.Text,
     'bidirectional' : IDL.Bool,
     'targetName' : IDL.Text,
     'edgeLabel' : IDL.Text,
   });
+  const PublishStagingResult = IDL.Variant({
+    'ok' : IDL.Null,
+    'err' : IDL.Text,
+  });
+  const NodeId = IDL.Text;
   const SourceRef = IDL.Record({ 'url' : IDL.Text, 'name' : IDL.Text });
   const SourceGraphNodeInput = IDL.Record({
     'id' : IDL.Opt(IDL.Text),
@@ -897,6 +1007,11 @@ export const idlFactory = ({ IDL }) => {
     'sources' : IDL.Vec(SourceRef),
     'parentName' : IDL.Opt(IDL.Text),
     'nodeType' : IDL.Text,
+  });
+  const UserRole = IDL.Variant({
+    'admin' : IDL.Null,
+    'user' : IDL.Null,
+    'guest' : IDL.Null,
   });
   const PublishSourceGraphInput = IDL.Record({
     'edges' : IDL.Vec(SourceGraphEdgeInput),
@@ -914,6 +1029,20 @@ export const idlFactory = ({ IDL }) => {
       'buzzCost' : IDL.Int,
       'message' : IDL.Text,
       'nodeMappings' : IDL.Vec(IDL.Tuple(IDL.Text, NodeId)),
+    }),
+  });
+  const StagedPublishCommitResult = IDL.Variant({
+    'error' : IDL.Record({
+      'message' : IDL.Text,
+      'failedAt' : IDL.Opt(
+        IDL.Record({ 'name' : IDL.Text, 'nodeType' : IDL.Text })
+      ),
+    }),
+    'success' : IDL.Record({
+      'publishedSourceGraphId' : IDL.Opt(IDL.Text),
+      'buzzCost' : IDL.Int,
+      'nodeMappingCount' : IDL.Nat,
+      'message' : IDL.Text,
     }),
   });
   const XyzRef = IDL.Record({
@@ -1186,18 +1315,6 @@ export const idlFactory = ({ IDL }) => {
     'timestamps' : Timestamps,
     'sources' : IDL.Vec(SourceRef),
   });
-  GraphNode.fill(
-    IDL.Record({
-      'id' : NodeId,
-      'customAttributes' : IDL.Vec(WeightedAttribute),
-      'children' : IDL.Vec(GraphNode),
-      'jurisdiction' : IDL.Opt(IDL.Text),
-      'sources' : IDL.Vec(SourceRef),
-      'parentId' : IDL.Opt(NodeId),
-      'tokenLabel' : IDL.Text,
-      'nodeType' : IDL.Text,
-    })
-  );
   const Directionality = IDL.Variant({
     'none' : IDL.Null,
     'bidirectional' : IDL.Null,
@@ -1254,6 +1371,27 @@ export const idlFactory = ({ IDL }) => {
     'sources' : IDL.Vec(SourceRef),
     'parentLawTokenId' : NodeId,
   });
+  const PublishedGraphSlice = IDL.Record({
+    'curations' : IDL.Vec(Curation),
+    'edges' : IDL.Vec(GraphEdge),
+    'locations' : IDL.Vec(Location),
+    'swarms' : IDL.Vec(Swarm),
+    'lawTokens' : IDL.Vec(LawToken),
+    'nextCursor' : IDL.Opt(IDL.Nat),
+    'interpretationTokens' : IDL.Vec(InterpretationToken),
+  });
+  GraphNode.fill(
+    IDL.Record({
+      'id' : NodeId,
+      'customAttributes' : IDL.Vec(WeightedAttribute),
+      'children' : IDL.Vec(GraphNode),
+      'jurisdiction' : IDL.Opt(IDL.Text),
+      'sources' : IDL.Vec(SourceRef),
+      'parentId' : IDL.Opt(NodeId),
+      'tokenLabel' : IDL.Text,
+      'nodeType' : IDL.Text,
+    })
+  );
   const GraphData = IDL.Record({
     'curations' : IDL.Vec(Curation),
     'rootNodes' : IDL.Vec(GraphNode),
@@ -1263,6 +1401,48 @@ export const idlFactory = ({ IDL }) => {
     'swarms' : IDL.Vec(Swarm),
     'lawTokens' : IDL.Vec(LawToken),
     'interpretationTokens' : IDL.Vec(InterpretationToken),
+  });
+  const StagedMappingsPage = IDL.Record({
+    'nextOffset' : IDL.Nat,
+    'mappings' : IDL.Vec(IDL.Tuple(IDL.Text, NodeId)),
+  });
+  const EdgeOperation = IDL.Record({
+    'action' : IDL.Variant({
+      'create' : IDL.Null,
+      'update' : IDL.Record({ 'newLabels' : IDL.Vec(IDL.Text) }),
+    }),
+    'labels' : IDL.Vec(IDL.Text),
+    'sourceId' : IDL.Opt(NodeId),
+    'sourceName' : IDL.Text,
+    'bidirectional' : IDL.Bool,
+    'targetName' : IDL.Text,
+    'targetId' : IDL.Opt(NodeId),
+  });
+  const StagedEdgeOpsPage = IDL.Record({
+    'ops' : IDL.Vec(EdgeOperation),
+    'nextOffset' : IDL.Nat,
+  });
+  const AttributeChange = IDL.Record({
+    'key' : IDL.Text,
+    'newValues' : IDL.Vec(IDL.Text),
+    'oldValues' : IDL.Vec(WeightedValue),
+    'newWeightedValues' : IDL.Vec(WeightedValue),
+  });
+  const NodeOperation = IDL.Record({
+    'localName' : IDL.Text,
+    'action' : IDL.Variant({
+      'create' : IDL.Null,
+      'update' : IDL.Vec(AttributeChange),
+    }),
+    'sourceChanges' : IDL.Vec(SourceRef),
+    'attributes' : IDL.Vec(IDL.Tuple(IDL.Text, IDL.Vec(IDL.Text))),
+    'backendId' : IDL.Opt(NodeId),
+    'parentName' : IDL.Opt(IDL.Text),
+    'nodeType' : IDL.Text,
+  });
+  const StagedNodeOpsPage = IDL.Record({
+    'ops' : IDL.Vec(NodeOperation),
+    'nextOffset' : IDL.Nat,
   });
   const TutorialQuestion = IDL.Record({
     'contact' : IDL.Opt(IDL.Text),
@@ -1309,36 +1489,6 @@ export const idlFactory = ({ IDL }) => {
     'headers' : IDL.Vec(IDL.Tuple(IDL.Text, IDL.Text)),
     'status_code' : IDL.Nat16,
   });
-  const EdgeOperation = IDL.Record({
-    'action' : IDL.Variant({
-      'create' : IDL.Null,
-      'update' : IDL.Record({ 'newLabels' : IDL.Vec(IDL.Text) }),
-    }),
-    'labels' : IDL.Vec(IDL.Text),
-    'sourceId' : IDL.Opt(NodeId),
-    'sourceName' : IDL.Text,
-    'bidirectional' : IDL.Bool,
-    'targetName' : IDL.Text,
-    'targetId' : IDL.Opt(NodeId),
-  });
-  const AttributeChange = IDL.Record({
-    'key' : IDL.Text,
-    'newValues' : IDL.Vec(IDL.Text),
-    'oldValues' : IDL.Vec(WeightedValue),
-    'newWeightedValues' : IDL.Vec(WeightedValue),
-  });
-  const NodeOperation = IDL.Record({
-    'localName' : IDL.Text,
-    'action' : IDL.Variant({
-      'create' : IDL.Null,
-      'update' : IDL.Vec(AttributeChange),
-    }),
-    'sourceChanges' : IDL.Vec(SourceRef),
-    'attributes' : IDL.Vec(IDL.Tuple(IDL.Text, IDL.Vec(IDL.Text))),
-    'backendId' : IDL.Opt(NodeId),
-    'parentName' : IDL.Opt(IDL.Text),
-    'nodeType' : IDL.Text,
-  });
   const PublishPreviewResult = IDL.Record({
     'buzzCost' : IDL.Int,
     'summary' : IDL.Record({
@@ -1352,6 +1502,29 @@ export const idlFactory = ({ IDL }) => {
     }),
     'edgeOperations' : IDL.Vec(EdgeOperation),
     'nodeOperations' : IDL.Vec(NodeOperation),
+  });
+  const StagedPublishPreview = IDL.Record({
+    'edgeOperationCount' : IDL.Nat,
+    'buzzCost' : IDL.Int,
+    'nodeOpsWithAttributesCount' : IDL.Nat,
+    'summary' : IDL.Record({
+      'hierarchyEdgesToCreate' : IDL.Nat,
+      'edgesToCreate' : IDL.Nat,
+      'edgesToUpdate' : IDL.Nat,
+      'attributesAdded' : IDL.Nat,
+      'sourcesAdded' : IDL.Nat,
+      'nodesToCreate' : IDL.Nat,
+      'nodesToUpdate' : IDL.Nat,
+    }),
+    'nodeOpsWithSourcesCount' : IDL.Nat,
+    'perTypeCreates' : IDL.Record({
+      'lawEntity' : IDL.Nat,
+      'swarm' : IDL.Nat,
+      'interpEntity' : IDL.Nat,
+      'curation' : IDL.Nat,
+      'location' : IDL.Nat,
+    }),
+    'nodeOperationCount' : IDL.Nat,
   });
   const XyzPreviewResult = IDL.Variant({
     'err' : IDL.Record({ 'kind' : XyzErrKind, 'message' : IDL.Text }),
@@ -1392,6 +1565,21 @@ export const idlFactory = ({ IDL }) => {
         [IDL.Variant({ 'ok' : IDL.Null, 'err' : IDL.Text })],
         [],
       ),
+    'appendPublishStagingEdges' : IDL.Func(
+        [IDL.Text, IDL.Vec(SourceGraphEdgeInput)],
+        [PublishStagingResult],
+        [],
+      ),
+    'appendPublishStagingMappings' : IDL.Func(
+        [IDL.Text, IDL.Vec(IDL.Tuple(IDL.Text, NodeId))],
+        [PublishStagingResult],
+        [],
+      ),
+    'appendPublishStagingNodes' : IDL.Func(
+        [IDL.Text, IDL.Vec(SourceGraphNodeInput)],
+        [PublishStagingResult],
+        [],
+      ),
     'approvePluginBinding' : IDL.Func([IDL.Principal], [], []),
     'archiveNode' : IDL.Func([NodeId], [], []),
     'assignCallerUserRole' : IDL.Func([IDL.Principal, UserRole], [], []),
@@ -1400,6 +1588,7 @@ export const idlFactory = ({ IDL }) => {
         [IDL.Variant({ 'ok' : IDL.Text, 'err' : IDL.Text })],
         [],
       ),
+    'beginPublishStaging' : IDL.Func([], [IDL.Text], []),
     'clearBlogPassword' : IDL.Func(
         [],
         [IDL.Variant({ 'ok' : IDL.Null, 'err' : IDL.Text })],
@@ -1412,6 +1601,11 @@ export const idlFactory = ({ IDL }) => {
           IDL.Text,
         ],
         [PublishCommitResult],
+        [],
+      ),
+    'commitStagedPublish' : IDL.Func(
+        [IDL.Text, IDL.Text],
+        [StagedPublishCommitResult],
         [],
       ),
     'commitXyzWrite' : IDL.Func(
@@ -1465,6 +1659,7 @@ export const idlFactory = ({ IDL }) => {
         [IDL.Variant({ 'ok' : IDL.Vec(IDL.Nat8), 'err' : IDL.Text })],
         [],
       ),
+    'discardPublishStaging' : IDL.Func([IDL.Text], [], []),
     'ensureContributionsMigrated' : IDL.Func([IDL.Text], [], []),
     'generateApiKey' : IDL.Func([], [IDL.Text], []),
     'generateBuzzSecret' : IDL.Func([IDL.Int], [IDL.Text], []),
@@ -1473,6 +1668,7 @@ export const idlFactory = ({ IDL }) => {
         [IDL.Vec(IDL.Text)],
         [],
       ),
+    'generateSpecialBuzzCode' : IDL.Func([IDL.Nat], [IDL.Text], []),
     'getAllPublishedSourceGraphs' : IDL.Func(
         [],
         [IDL.Vec(PublishedSourceGraphMeta)],
@@ -1559,9 +1755,34 @@ export const idlFactory = ({ IDL }) => {
         ['query'],
       ),
     'getPluginBindingStatus' : IDL.Func([], [IDL.Bool], ['query']),
+    'getPublishedGraphPageStarts' : IDL.Func(
+        [IDL.Text],
+        [IDL.Opt(IDL.Vec(IDL.Nat))],
+        ['query'],
+      ),
+    'getPublishedGraphSlice' : IDL.Func(
+        [IDL.Text, IDL.Nat],
+        [IDL.Opt(PublishedGraphSlice)],
+        ['query'],
+      ),
     'getPublishedSourceGraph' : IDL.Func(
         [IDL.Text],
         [IDL.Opt(GraphData)],
+        ['query'],
+      ),
+    'getStagedCommitMappings' : IDL.Func(
+        [IDL.Text, IDL.Nat],
+        [StagedMappingsPage],
+        [],
+      ),
+    'getStagedPreviewEdgeOps' : IDL.Func(
+        [IDL.Text, IDL.Nat],
+        [StagedEdgeOpsPage],
+        ['query'],
+      ),
+    'getStagedPreviewNodeOps' : IDL.Func(
+        [IDL.Text, IDL.Nat],
+        [StagedNodeOpsPage],
         ['query'],
       ),
     'getTelegramConfig' : IDL.Func(
@@ -1645,6 +1866,7 @@ export const idlFactory = ({ IDL }) => {
         [PublishPreviewResult],
         [],
       ),
+    'previewStagedPublish' : IDL.Func([IDL.Text], [StagedPublishPreview], []),
     'previewXyzWrite' : IDL.Func(
         [IDL.Principal, IDL.Text, IDL.Vec(IDL.Principal), XyzPostInput],
         [XyzPreviewResult],

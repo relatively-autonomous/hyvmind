@@ -301,6 +301,21 @@ const dataById: Record<string, GraphData> = {
 const mockActor = {
   getAllPublishedSourceGraphs: async () => metas,
   getPublishedSourceGraph: async (id: string) => dataById[id] ?? null,
+  getPublishedGraphPageStarts: async (id: string) =>
+    dataById[id] ? [0n] : null,
+  getPublishedGraphSlice: async (id: string, cursor: bigint) => {
+    const data = dataById[id];
+    if (!data) return null;
+    if (cursor > 0n) return null;
+    return {
+      curations: data.curations,
+      swarms: data.swarms,
+      locations: data.locations,
+      lawTokens: data.lawTokens,
+      interpretationTokens: data.interpretationTokens,
+      edges: data.edges,
+    };
+  },
 };
 
 const queryClient = new QueryClient({

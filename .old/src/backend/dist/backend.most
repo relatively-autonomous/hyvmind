@@ -1,4 +1,22 @@
 // Version: 3.0.0
+type BlogPasswordConfig__35604635 =
+  {
+    ciphertext : Blob;
+    hash : Blob;
+    salt : Blob;
+    updatedAt : Nat64;
+    updatedBy : Principal
+  };
+type BlogPostMeta__1038926844 =
+  {
+    author : Text;
+    id : Text;
+    lastEdited : Text;
+    published : Text;
+    title : Text
+  };
+type BlogPostRecord__57176870 =
+  {banner : ?Blob; html : Blob; meta : BlogPostMeta__1038926844};
 type BuzzScore__18805602 = Int;
 type BuzzSecretRecord__379904131 =
   {createdAt : Int; expiresAt : Int; isUsed : Bool; points : Int};
@@ -55,10 +73,34 @@ type ExtensionEntry__104646688 =
     addedHierarchyEdges : Nat;
     addedNodes : Nat;
     addedSources : ?Nat;
+    comment : Text;
     extendedAt : Time__900049286;
     extendedBy : Principal;
     extendedByName : Text
   };
+type ForumPost__105660113 =
+  {
+    author : Principal;
+    authorName : Text;
+    content : Text;
+    createdAt : Int;
+    id : Text;
+    var nextReplyId : Nat;
+    var replies : List__415060402<ForumReply__954910620>;
+    tags : List__415060402<Text>;
+    title : Text;
+    var votes : List__415060402<ForumVote__93471918>
+  };
+type ForumReply__954910620 =
+  {
+    author : Principal;
+    authorName : Text;
+    createdAt : Int;
+    id : Text;
+    text : Text;
+    var votes : List__415060402<ForumVote__93471918>
+  };
+type ForumVote__93471918 = {vote : Int; voter : Principal};
 type Int__270357528 = Int__616954475;
 type Int__616954475 = Int;
 type Internal__667636161<T> =
@@ -76,6 +118,14 @@ type InterpretationToken__77411706 =
     timestamps : Timestamps__70525832;
     title : Text
   };
+type JuiceboxProject__254770538 =
+  {
+    chainId : Nat;
+    launchedAt : Time__900049286;
+    launchedBy : Principal;
+    ownerWallet : Text;
+    projectId : Nat
+  };
 type LawToken__181636461 =
   {
     creator : Principal;
@@ -88,6 +138,14 @@ type LawToken__181636461 =
   };
 type Leaf__520550824<T> = {data : Data__159895909<T>};
 type Leaf__809889148<K, V> = {data : Data__791452850<K, V>};
+type LinkCodeStatus__213796976 = {#pending; #used : Principal};
+type LinkCode__334679416 =
+  {
+    createdAt : Time__900049286;
+    expiresAt : Time__900049286;
+    owner : Principal;
+    status : LinkCodeStatus__213796976
+  };
 type List__415060402<T> = List__790383201<T>;
 type List__790383201<T> =
   {
@@ -118,20 +176,49 @@ type Node__46230540<K, V> =
   {#internal : Internal__8484328<K, V>; #leaf : Leaf__809889148<K, V>};
 type Node__92254746<T> =
   {#internal : Internal__667636161<T>; #leaf : Leaf__520550824<T>};
-type OldTrustTransactionV2__353131236 =
+type OldExtensionEntry__793963754 =
   {
-    contributionIds : [Text];
-    earned : Int;
-    saveNumber : Nat;
-    savedAt : Int;
-    saver : Principal;
-    totalBuzzCost : Int
+    addedAttributes : Nat;
+    addedEdges : Nat;
+    addedHierarchyEdges : Nat;
+    addedNodes : Nat;
+    addedSources : ?Nat;
+    extendedAt : Int;
+    extendedBy : Principal;
+    extendedByName : Text
   };
+type OldPublishedSourceGraphMeta__170235303 =
+  {
+    artworkDataUrl : ?Text;
+    attributeCount : Nat;
+    authors : [Text];
+    creator : Principal;
+    creatorName : Text;
+    edgeCount : Nat;
+    extensionLog : [OldExtensionEntry__793963754];
+    hierarchyEdgeCount : Nat;
+    id : Text;
+    name : Text;
+    nodeCount : Nat;
+    publishedAt : Int;
+    sourcesCount : ?Nat;
+    terrainParams : ?Text
+  };
+type PrincipalLink__897153805 =
+  {
+    appPrincipal : Principal;
+    linkedAt : Time__900049286;
+    xyzPrincipal : Principal
+  };
+type Principal__224692764 = Principal;
+type Principal__390546707 = Principal__224692764;
+type ProfileExtras__865856180 = {affiliation : ?Text; identifier : ?Text};
 type PublishedSourceGraphMeta__808509219 =
   {
     artworkDataUrl : ?Text;
     attributeCount : Nat;
     authors : [Text];
+    comment : Text;
     creator : Principal;
     creatorName : Text;
     edgeCount : Nat;
@@ -155,6 +242,7 @@ type SourceGraphEdge__199036688 =
     weightedLabels : [WeightedValue__469957321]
   };
 type SourceRef__289397090 = {name : Text; url : Text};
+type StoredProfile__336119724 = {name : Text; socialUrl : ?Text};
 type Swarm__147277083 =
   {
     creator : Principal;
@@ -190,15 +278,91 @@ type TrustTransaction__1112320 =
     saver : Principal;
     totalBuzzCost : Int
   };
-type UserProfile__491224006 = {name : Text; socialUrl : ?Text};
+type TutorialQuestion__648297133 =
+  {contact : ?Text; name : Text; question : Text; submittedAt : Int};
 type UserRole__1054455867 = {#admin; #guest; #user};
+type VoxelGraffiti__492481625 =
+  {
+    blocks : [{face : [Int]; x : Nat; y : Nat; z : Nat}];
+    id : Text;
+    text : Text
+  };
+type VoxelShield__997422217 =
+  {
+    hp : Nat;
+    id : Text;
+    x0 : Nat;
+    x1 : Nat;
+    y0 : Nat;
+    y1 : Nat;
+    z0 : Nat;
+    z1 : Nat
+  };
+type VoxelWorldEdits__400516996 =
+  {
+    blockEdits : Map__605269027<Text, Nat8>;
+    graffiti : Map__605269027<Text, VoxelGraffiti__492481625>
+  };
+type WalletLink__878550516 =
+  {lastNonce : Text; linkedAt : Time__900049286; wallet : Text};
 type WeightedAttribute__233211122 =
   {key : Text; weightedValues : [WeightedValue__469957321]};
 type WeightedValue__469957321 = {value : Text; weight : Nat};
+type XyzCommitOk__648016265 =
+  {
+    cost : Int;
+    costText : Text;
+    interpNodeId : NodeId__811092033;
+    nodes : [{nodeId : NodeId__811092033; path : [Text]; ref : Text}];
+    path : [Text];
+    publishedGraphId : Text;
+    revision : Nat
+  };
+type XyzOriginEntry__472507761 =
+  {
+    at : Time__900049286;
+    cost : Int;
+    nodes : Nat;
+    writeId : Text;
+    writerApp : Principal;
+    writerXyz : Principal
+  };
+type XyzWriteRecord__414626775 =
+  {
+    cost : Int;
+    createdAt : Time__900049286;
+    digest : Text;
+    owner : Principal;
+    result : XyzCommitOk__648016265;
+    writeId : Text;
+    xyz : Principal
+  };
 actor ({
   stable BUZZ_DECIMALS : Int;
   stable HEX_CHARS : [Text];
+  stable LINK_CODE_RETENTION : Int;
+  stable LINK_CODE_TTL : Int;
+  stable MAX_OUTSTANDING_CODES : Nat;
+  stable MAX_PENDING_CODES : Nat;
+  stable MAX_XYZ_ANCESTORS : Nat;
+  stable MAX_XYZ_CITATIONS : Nat;
+  stable MAX_XYZ_CONTENT : Nat;
+  stable MAX_XYZ_FOLLOWS : Nat;
+  stable MAX_XYZ_NAME : Nat;
+  stable MAX_XYZ_ORIGINS : Nat;
+  stable MAX_XYZ_TITLE : Nat;
+  stable PUBLISH_STAGING_MAX_ACTIVE : Nat;
+  stable PUBLISH_STAGING_MAX_BYTES : Nat;
+  stable PUBLISH_STAGING_MAX_EDGES : Nat;
+  stable PUBLISH_STAGING_MAX_MAPPINGS : Nat;
+  stable PUBLISH_STAGING_MAX_NODES : Nat;
+  stable PUBLISH_STAGING_MAX_PAGE_OPS : Nat;
+  stable PUBLISH_STAGING_PAGE_BUDGET : Nat;
+  stable PUBLISH_STAGING_TTL : Int;
   stable TRUST_DECIMALS : Int;
+  stable VOXEL_WEIGHT_SEP : Text;
+  stable XYZ_PREVIEW_COOLDOWN : Int;
+  stable XYZ_TOP_UP_PATH : Text;
   stable accessControlState :
     {
       var adminAssigned : Bool;
@@ -215,6 +379,9 @@ actor ({
       var root : Node__46230540<NodeId__811092033, ()>;
       var size : Nat__490723111
     };
+  stable var blogPasswordConfig : ?BlogPasswordConfig__35604635;
+  stable var blogPosts : [BlogPostRecord__57176870];
+  stable blogVetkdContext : Blob;
   stable var buzzScores :
     {
       var root : Node__46230540<Principal, BuzzScore__18805602>;
@@ -253,6 +420,11 @@ actor ({
       var size : Nat__490723111
     };
   stable var existingAdmins : [Principal];
+  stable var forumPosts :
+    {
+      var root : Node__46230540<Text, ForumPost__105660113>;
+      var size : Nat__490723111
+    };
   stable var graphContributionList :
     {
       var root : Node__46230540<Text, [ContributionEntry__1038600983]>;
@@ -269,9 +441,28 @@ actor ({
         Node__46230540<NodeId__811092033, InterpretationToken__77411706>;
       var size : Nat__490723111
     };
+  stable var juiceboxProjects :
+    {
+      var root : Node__46230540<Text, JuiceboxProject__254770538>;
+      var size : Nat__490723111
+    };
+  stable var lastXyzPreviewAt :
+    {var root : Node__46230540<Principal, Int>; var size : Nat__490723111};
   stable var lawTokenMap :
     {
       var root : Node__46230540<NodeId__811092033, LawToken__181636461>;
+      var size : Nat__490723111
+    };
+  stable var linkCodes :
+    {
+      var root : Node__46230540<Text, LinkCode__334679416>;
+      var size : Nat__490723111
+    };
+  stable var linkOps :
+    {var root : Node__46230540<Principal, Bool>; var size : Nat__490723111};
+  stable var linksByApp :
+    {
+      var root : Node__46230540<Principal, PrincipalLink__897153805>;
       var size : Nat__490723111
     };
   stable var locationMap :
@@ -279,6 +470,26 @@ actor ({
       var root : Node__46230540<NodeId__811092033, Location__31265466>;
       var size : Nat__490723111
     };
+  stable managementCanister :
+    actor {
+      vetkd_derive_key :
+        shared {
+                 context : Blob;
+                 input : Blob;
+                 key_id : {curve : {#bls12_381_g2}; name : Text};
+                 transport_public_key : Blob
+               } ->
+          async {encrypted_key : Blob};
+      vetkd_public_key :
+        shared {
+                 canister_id : ?Principal;
+                 context : Blob;
+                 key_id : {curve : {#bls12_381_g2}; name : Text}
+               } ->
+          async {public_key : Blob}
+    };
+  stable var nextForumId : Nat;
+  stable var nextReplyId : Nat;
   stable var notesImports :
     {var root : Node__46230540<Principal, Text>; var size : Nat__490723111};
   stable var pendingPluginBindings :
@@ -300,6 +511,8 @@ actor ({
                         {cumulativeBuzzSpent : Int; extensionCount : Nat}>;
       var size : Nat__490723111
     };
+  stable var publishedGraphRevisions :
+    {var root : Node__46230540<Text, Nat>; var size : Nat__490723111};
   stable var publishedNodeContributions :
     {
       var root :
@@ -308,11 +521,8 @@ actor ({
                                         NodeContribution__721536626>>;
       var size : Nat__490723111
     };
-  stable var publishedSourceGraphs :
-    {
-      var root : Node__46230540<Text, PublishedSourceGraphMeta__808509219>;
-      var size : Nat__490723111
-    };
+  in var publishedSourceGraphs :
+    Map__605269027<Text, OldPublishedSourceGraphMeta__170235303>;
   stable var sourceEdges :
     {
       var root :
@@ -331,24 +541,100 @@ actor ({
       var root : Node__46230540<Principal, TrustScore__724277234>;
       var size : Nat__490723111
     };
-  in var trustTransactions :
-    Map__605269027<Principal,
-                    List__415060402<OldTrustTransactionV2__353131236>>;
+  stable var trustTransactions :
+    {
+      var root :
+        Node__46230540<Principal, List__415060402<TrustTransaction__1112320>>;
+      var size : Nat__490723111
+    };
+  stable var tutorialQuestions : [TutorialQuestion__648297133];
   stable var userContributionCredits :
     {
       var root :
         Node__46230540<Text, Map__605269027<Principal, Set__532252804<Text>>>;
       var size : Nat__490723111
     };
+  stable var userLastSeen :
+    {var root : Node__46230540<Principal, Int>; var size : Nat__490723111};
+  stable var userProfileExtras :
+    {
+      var root : Node__46230540<Principal, ProfileExtras__865856180>;
+      var size : Nat__490723111
+    };
   stable var userProfiles :
     {
-      var root : Node__46230540<Principal, UserProfile__491224006>;
+      var root : Node__46230540<Principal, StoredProfile__336119724>;
+      var size : Nat__490723111
+    };
+  stable var vaultPushData :
+    {var root : Node__46230540<Principal, Text>; var size : Nat__490723111};
+  stable var voxelWorldEdits :
+    {
+      var root : Node__46230540<Text, VoxelWorldEdits__400516996>;
+      var size : Nat__490723111
+    };
+  stable var voxelWorldShields :
+    {
+      var root :
+        Node__46230540<Text, Map__605269027<Text, VoxelShield__997422217>>;
+      var size : Nat__490723111
+    };
+  stable var voxelWorldWeights :
+    {
+      var root : Node__46230540<Text, Map__605269027<Text, Nat>>;
+      var size : Nat__490723111
+    };
+  stable var walletLinks :
+    {
+      var root : Node__46230540<Principal, WalletLink__878550516>;
+      var size : Nat__490723111
+    };
+  stable var xyzBackendPrincipals :
+    {
+      var root : Node__46230540<Principal__390546707, Bool>;
+      var size : Nat__490723111
+    };
+  stable var xyzToApp :
+    {
+      var root : Node__46230540<Principal, Principal>;
+      var size : Nat__490723111
+    };
+  stable var xyzWriteOrigins :
+    {
+      var root : Node__46230540<Text, [XyzOriginEntry__472507761]>;
+      var size : Nat__490723111
+    };
+  stable var xyzWrites :
+    {
+      var root : Node__46230540<Text, XyzWriteRecord__414626775>;
       var size : Nat__490723111
     }
 }, {
   stable BUZZ_DECIMALS : Int;
   stable HEX_CHARS : [Text];
+  stable LINK_CODE_RETENTION : Int;
+  stable LINK_CODE_TTL : Int;
+  stable MAX_OUTSTANDING_CODES : Nat;
+  stable MAX_PENDING_CODES : Nat;
+  stable MAX_XYZ_ANCESTORS : Nat;
+  stable MAX_XYZ_CITATIONS : Nat;
+  stable MAX_XYZ_CONTENT : Nat;
+  stable MAX_XYZ_FOLLOWS : Nat;
+  stable MAX_XYZ_NAME : Nat;
+  stable MAX_XYZ_ORIGINS : Nat;
+  stable MAX_XYZ_TITLE : Nat;
+  stable PUBLISH_STAGING_MAX_ACTIVE : Nat;
+  stable PUBLISH_STAGING_MAX_BYTES : Nat;
+  stable PUBLISH_STAGING_MAX_EDGES : Nat;
+  stable PUBLISH_STAGING_MAX_MAPPINGS : Nat;
+  stable PUBLISH_STAGING_MAX_NODES : Nat;
+  stable PUBLISH_STAGING_MAX_PAGE_OPS : Nat;
+  stable PUBLISH_STAGING_PAGE_BUDGET : Nat;
+  stable PUBLISH_STAGING_TTL : Int;
   stable TRUST_DECIMALS : Int;
+  stable VOXEL_WEIGHT_SEP : Text;
+  stable XYZ_PREVIEW_COOLDOWN : Int;
+  stable XYZ_TOP_UP_PATH : Text;
   stable accessControlState :
     {
       var adminAssigned : Bool;
@@ -365,6 +651,9 @@ actor ({
       var root : Node__46230540<NodeId__811092033, ()>;
       var size : Nat__490723111
     };
+  stable var blogPasswordConfig : ?BlogPasswordConfig__35604635;
+  stable var blogPosts : [BlogPostRecord__57176870];
+  stable blogVetkdContext : Blob;
   stable var buzzScores :
     {
       var root : Node__46230540<Principal, BuzzScore__18805602>;
@@ -403,6 +692,11 @@ actor ({
       var size : Nat__490723111
     };
   stable var existingAdmins : [Principal];
+  stable var forumPosts :
+    {
+      var root : Node__46230540<Text, ForumPost__105660113>;
+      var size : Nat__490723111
+    };
   stable var graphContributionList :
     {
       var root : Node__46230540<Text, [ContributionEntry__1038600983]>;
@@ -419,9 +713,28 @@ actor ({
         Node__46230540<NodeId__811092033, InterpretationToken__77411706>;
       var size : Nat__490723111
     };
+  stable var juiceboxProjects :
+    {
+      var root : Node__46230540<Text, JuiceboxProject__254770538>;
+      var size : Nat__490723111
+    };
+  stable var lastXyzPreviewAt :
+    {var root : Node__46230540<Principal, Int>; var size : Nat__490723111};
   stable var lawTokenMap :
     {
       var root : Node__46230540<NodeId__811092033, LawToken__181636461>;
+      var size : Nat__490723111
+    };
+  stable var linkCodes :
+    {
+      var root : Node__46230540<Text, LinkCode__334679416>;
+      var size : Nat__490723111
+    };
+  stable var linkOps :
+    {var root : Node__46230540<Principal, Bool>; var size : Nat__490723111};
+  stable var linksByApp :
+    {
+      var root : Node__46230540<Principal, PrincipalLink__897153805>;
       var size : Nat__490723111
     };
   stable var locationMap :
@@ -429,6 +742,26 @@ actor ({
       var root : Node__46230540<NodeId__811092033, Location__31265466>;
       var size : Nat__490723111
     };
+  stable managementCanister :
+    actor {
+      vetkd_derive_key :
+        shared {
+                 context : Blob;
+                 input : Blob;
+                 key_id : {curve : {#bls12_381_g2}; name : Text};
+                 transport_public_key : Blob
+               } ->
+          async {encrypted_key : Blob};
+      vetkd_public_key :
+        shared {
+                 canister_id : ?Principal;
+                 context : Blob;
+                 key_id : {curve : {#bls12_381_g2}; name : Text}
+               } ->
+          async {public_key : Blob}
+    };
+  stable var nextForumId : Nat;
+  stable var nextReplyId : Nat;
   stable var notesImports :
     {var root : Node__46230540<Principal, Text>; var size : Nat__490723111};
   stable var pendingPluginBindings :
@@ -450,6 +783,8 @@ actor ({
                         {cumulativeBuzzSpent : Int; extensionCount : Nat}>;
       var size : Nat__490723111
     };
+  stable var publishedGraphRevisions :
+    {var root : Node__46230540<Text, Nat>; var size : Nat__490723111};
   stable var publishedNodeContributions :
     {
       var root :
@@ -487,15 +822,66 @@ actor ({
         Node__46230540<Principal, List__415060402<TrustTransaction__1112320>>;
       var size : Nat__490723111
     };
+  stable var tutorialQuestions : [TutorialQuestion__648297133];
   stable var userContributionCredits :
     {
       var root :
         Node__46230540<Text, Map__605269027<Principal, Set__532252804<Text>>>;
       var size : Nat__490723111
     };
+  stable var userLastSeen :
+    {var root : Node__46230540<Principal, Int>; var size : Nat__490723111};
+  stable var userProfileExtras :
+    {
+      var root : Node__46230540<Principal, ProfileExtras__865856180>;
+      var size : Nat__490723111
+    };
   stable var userProfiles :
     {
-      var root : Node__46230540<Principal, UserProfile__491224006>;
+      var root : Node__46230540<Principal, StoredProfile__336119724>;
+      var size : Nat__490723111
+    };
+  stable var vaultPushData :
+    {var root : Node__46230540<Principal, Text>; var size : Nat__490723111};
+  stable var voxelWorldEdits :
+    {
+      var root : Node__46230540<Text, VoxelWorldEdits__400516996>;
+      var size : Nat__490723111
+    };
+  stable var voxelWorldShields :
+    {
+      var root :
+        Node__46230540<Text, Map__605269027<Text, VoxelShield__997422217>>;
+      var size : Nat__490723111
+    };
+  stable var voxelWorldWeights :
+    {
+      var root : Node__46230540<Text, Map__605269027<Text, Nat>>;
+      var size : Nat__490723111
+    };
+  stable var walletLinks :
+    {
+      var root : Node__46230540<Principal, WalletLink__878550516>;
+      var size : Nat__490723111
+    };
+  stable var xyzBackendPrincipals :
+    {
+      var root : Node__46230540<Principal__390546707, Bool>;
+      var size : Nat__490723111
+    };
+  stable var xyzToApp :
+    {
+      var root : Node__46230540<Principal, Principal>;
+      var size : Nat__490723111
+    };
+  stable var xyzWriteOrigins :
+    {
+      var root : Node__46230540<Text, [XyzOriginEntry__472507761]>;
+      var size : Nat__490723111
+    };
+  stable var xyzWrites :
+    {
+      var root : Node__46230540<Text, XyzWriteRecord__414626775>;
       var size : Nat__490723111
     }
 }) ;

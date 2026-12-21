@@ -98,6 +98,30 @@ export interface PublishPreviewResult {
   buzzCost: number;
 }
 
+export interface StagedPublishPreview {
+  summary: {
+    nodesToCreate: number;
+    nodesToUpdate: number;
+    edgesToCreate: number;
+    edgesToUpdate: number;
+    hierarchyEdgesToCreate: number;
+    attributesToCreate: number;
+    sourcesToCreate: number;
+  };
+  buzzCost: number;
+  perTypeCreates: {
+    curation: number;
+    swarm: number;
+    location: number;
+    lawEntity: number;
+    interpEntity: number;
+  };
+  nodeOperationCount: number;
+  edgeOperationCount: number;
+  nodeOpsWithAttributesCount: number;
+  nodeOpsWithSourcesCount: number;
+}
+
 export interface ContentVersionInfo {
   content: string;
   contributor: string;

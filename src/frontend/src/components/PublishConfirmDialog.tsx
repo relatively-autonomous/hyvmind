@@ -1,22 +1,26 @@
-import { useMemo, useState } from "react";
+import { useRef, useState } from "react";
 import type {
   AttributeChange,
   EdgeOperation,
   NodeOperation,
-  PublishPreviewResult,
   SourceRef,
+  StagedPublishPreview,
 } from "../types/sourceGraph";
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   onConfirm: () => void;
-  previewResult: PublishPreviewResult;
+  previewResult: StagedPublishPreview;
   graphName: string;
   isPublished: boolean;
   isLoading: boolean;
   comment: string;
   onCommentChange: (value: string) => void;
+  loadPreviewDetails: () => Promise<{
+    nodeOperations: NodeOperation[];
+    edgeOperations: EdgeOperation[];
+  }>;
 }
 
 function NodeTypeBadge({ type }: { type: string }) {
@@ -54,10 +58,16 @@ function CollapsibleSection({
   title,
   count,
   children,
+  loading = false,
+  error = null,
+  onOpen,
 }: {
   title: string;
   count: number;
   children: React.ReactNode;
+  loading?: boolean;
+  error?: string | null;
+  onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   if (count === 0) return null;
@@ -65,7 +75,10 @@ function CollapsibleSection({
     <div className="border border-dashed border-border">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen((v) => !v);
+        }}
         className="w-full flex items-center justify-between px-3 py-2 text-xs text-foreground hover:text-accent-foreground hover:bg-accent transition-colors"
         data-ocid={`publish_dialog.section_toggle.${title.toLowerCase().replace(/\s+/g, "_")}`}
       >
@@ -76,7 +89,15 @@ function CollapsibleSection({
       </button>
       {open && (
         <div className="px-3 pb-3 space-y-2 max-h-48 overflow-y-auto">
-          {children}
+          {loading ? (
+            <div className="text-xs text-muted-foreground py-1">
+              loading details...
+            </div>
+          ) : error ? (
+            <div className="text-xs text-destructive py-1">{error}</div>
+          ) : (
+            children
+          )}
         </div>
       )}
     </div>
@@ -149,38 +170,70 @@ export default function PublishConfirmDialog({
   isLoading,
   comment,
   onCommentChange,
+  loadPreviewDetails,
 }: Props) {
   const [showCostBreakdown, setShowCostBreakdown] = useState(false);
-
-  const perTypeCreateCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const op of previewResult.nodeOperations) {
-      if (op.action === "create") {
-        counts[op.nodeType] = (counts[op.nodeType] ?? 0) + 1;
-      }
-    }
-    return counts;
-  }, [previewResult.nodeOperations]);
+  const [nodeOperations, setNodeOperations] = useState<NodeOperation[] | null>(
+    null,
+  );
+  const [edgeOperations, setEdgeOperations] = useState<EdgeOperation[] | null>(
+    null,
+  );
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+  const detailsStartedRef = useRef(false);
 
   if (!isOpen) return null;
 
-  const { summary, nodeOperations, edgeOperations } = previewResult;
+  const { summary, perTypeCreates } = previewResult;
   const noChanges = summary.nodesToCreate === 0 && summary.edgesToCreate === 0;
+  const detailsLoaded = nodeOperations !== null && edgeOperations !== null;
+  const allNodeOperations = nodeOperations ?? [];
+  const allEdgeOperations = edgeOperations ?? [];
 
-  const hasCurationConflict = nodeOperations.some(
-    (op) => op.action === "update" && op.nodeType === "curation",
+  const ensureDetails = () => {
+    if (detailsStartedRef.current) return;
+    detailsStartedRef.current = true;
+    setDetailsLoading(true);
+    setDetailsError(null);
+    loadPreviewDetails()
+      .then((details) => {
+        setNodeOperations(details.nodeOperations);
+        setEdgeOperations(details.edgeOperations);
+      })
+      .catch((err) => {
+        detailsStartedRef.current = false;
+        setDetailsError(
+          err instanceof Error ? err.message : "Failed to load details",
+        );
+      })
+      .finally(() => {
+        setDetailsLoading(false);
+      });
+  };
+
+  const hasCurationConflict =
+    detailsLoaded &&
+    allNodeOperations.some(
+      (op) => op.action === "update" && op.nodeType === "curation",
+    );
+
+  const nodesToCreate = allNodeOperations.filter(
+    (op) => op.action === "create",
+  );
+  const edgesToCreate = allEdgeOperations.filter(
+    (op) => op.action === "create",
+  );
+  const edgesToUpdate = allEdgeOperations.filter(
+    (op) => op.action === "update",
   );
 
-  const nodesToCreate = nodeOperations.filter((op) => op.action === "create");
-  const edgesToCreate = edgeOperations.filter((op) => op.action === "create");
-  const edgesToUpdate = edgeOperations.filter((op) => op.action === "update");
-
-  const nodesWithNewAttributes = nodeOperations.filter((op) =>
+  const nodesWithNewAttributes = allNodeOperations.filter((op) =>
     op.action === "create"
       ? op.attributes.length > 0
       : (op.attributeChanges?.length ?? 0) > 0,
   );
-  const nodesWithNewSources = nodeOperations.filter(
+  const nodesWithNewSources = allNodeOperations.filter(
     (op) => (op.sourceChanges?.length ?? 0) > 0,
   );
 
@@ -232,26 +285,24 @@ export default function PublishConfirmDialog({
           >
             <div className="flex gap-4 flex-wrap">
               <span>
-                <span className="text-foreground">
-                  {perTypeCreateCounts.swarm ?? 0}
-                </span>{" "}
+                <span className="text-foreground">{perTypeCreates.swarm}</span>{" "}
                 new swarms
               </span>
               <span>
                 <span className="text-foreground">
-                  {perTypeCreateCounts.location ?? 0}
+                  {perTypeCreates.location}
                 </span>{" "}
                 new locations
               </span>
               <span>
                 <span className="text-foreground">
-                  {perTypeCreateCounts.lawEntity ?? 0}
+                  {perTypeCreates.lawEntity}
                 </span>{" "}
                 new law tokens
               </span>
               <span>
                 <span className="text-foreground">
-                  {perTypeCreateCounts.interpEntity ?? 0}
+                  {perTypeCreates.interpEntity}
                 </span>{" "}
                 new interpretation tokens
               </span>
@@ -276,43 +327,34 @@ export default function PublishConfirmDialog({
             </div>
             {showCostBreakdown && (
               <div className="text-xs font-mono text-muted-foreground space-y-0.5 mt-1 pl-2">
-                {(perTypeCreateCounts.curation ?? 0) > 0 && (
+                {perTypeCreates.curation > 0 && (
                   <div>
-                    curation: {perTypeCreateCounts.curation} × 1.0 ={" "}
-                    {(((perTypeCreateCounts.curation ?? 0) * 10) / 10).toFixed(
-                      1,
-                    )}
+                    curation: {perTypeCreates.curation} × 1.0 ={" "}
+                    {((perTypeCreates.curation * 10) / 10).toFixed(1)}
                   </div>
                 )}
-                {(perTypeCreateCounts.swarm ?? 0) > 0 && (
+                {perTypeCreates.swarm > 0 && (
                   <div>
-                    swarm: {perTypeCreateCounts.swarm} × 2.0 ={" "}
-                    {(((perTypeCreateCounts.swarm ?? 0) * 20) / 10).toFixed(1)}
+                    swarm: {perTypeCreates.swarm} × 2.0 ={" "}
+                    {((perTypeCreates.swarm * 20) / 10).toFixed(1)}
                   </div>
                 )}
-                {(perTypeCreateCounts.location ?? 0) > 0 && (
+                {perTypeCreates.location > 0 && (
                   <div>
-                    location: {perTypeCreateCounts.location} × 3.0 ={" "}
-                    {(((perTypeCreateCounts.location ?? 0) * 30) / 10).toFixed(
-                      1,
-                    )}
+                    location: {perTypeCreates.location} × 3.0 ={" "}
+                    {((perTypeCreates.location * 30) / 10).toFixed(1)}
                   </div>
                 )}
-                {(perTypeCreateCounts.lawEntity ?? 0) > 0 && (
+                {perTypeCreates.lawEntity > 0 && (
                   <div>
-                    law token: {perTypeCreateCounts.lawEntity} × 4.0 ={" "}
-                    {(((perTypeCreateCounts.lawEntity ?? 0) * 40) / 10).toFixed(
-                      1,
-                    )}
+                    law token: {perTypeCreates.lawEntity} × 4.0 ={" "}
+                    {((perTypeCreates.lawEntity * 40) / 10).toFixed(1)}
                   </div>
                 )}
-                {(perTypeCreateCounts.interpEntity ?? 0) > 0 && (
+                {perTypeCreates.interpEntity > 0 && (
                   <div>
-                    interp token: {perTypeCreateCounts.interpEntity} × 5.0 ={" "}
-                    {(
-                      ((perTypeCreateCounts.interpEntity ?? 0) * 50) /
-                      10
-                    ).toFixed(1)}
+                    interp token: {perTypeCreates.interpEntity} × 5.0 ={" "}
+                    {((perTypeCreates.interpEntity * 50) / 10).toFixed(1)}
                   </div>
                 )}
                 {(summary.edgesToCreate ?? 0) > 0 && (
@@ -377,7 +419,10 @@ export default function PublishConfirmDialog({
           <div className="space-y-2">
             <CollapsibleSection
               title="nodes to create"
-              count={nodesToCreate.length}
+              count={summary.nodesToCreate}
+              loading={detailsLoading}
+              error={detailsError}
+              onOpen={ensureDetails}
             >
               {nodesToCreate.map((op) => (
                 <NodeCreateRow key={op.localName} op={op} />
@@ -386,7 +431,10 @@ export default function PublishConfirmDialog({
 
             <CollapsibleSection
               title="edges to create"
-              count={edgesToCreate.length}
+              count={summary.edgesToCreate}
+              loading={detailsLoading}
+              error={detailsError}
+              onOpen={ensureDetails}
             >
               {edgesToCreate.map((op) => (
                 <EdgeCreateRow
@@ -398,7 +446,10 @@ export default function PublishConfirmDialog({
 
             <CollapsibleSection
               title="edges to update"
-              count={edgesToUpdate.length}
+              count={summary.edgesToUpdate}
+              loading={detailsLoading}
+              error={detailsError}
+              onOpen={ensureDetails}
             >
               {edgesToUpdate.map((op) => (
                 <EdgeUpdateRow
@@ -410,7 +461,10 @@ export default function PublishConfirmDialog({
 
             <CollapsibleSection
               title="attributes to add"
-              count={nodesWithNewAttributes.length}
+              count={previewResult.nodeOpsWithAttributesCount}
+              loading={detailsLoading}
+              error={detailsError}
+              onOpen={ensureDetails}
             >
               {nodesWithNewAttributes.map((op) => (
                 <div
@@ -437,7 +491,10 @@ export default function PublishConfirmDialog({
 
             <CollapsibleSection
               title="sources to add"
-              count={nodesWithNewSources.length}
+              count={previewResult.nodeOpsWithSourcesCount}
+              loading={detailsLoading}
+              error={detailsError}
+              onOpen={ensureDetails}
             >
               {nodesWithNewSources.map((op) => (
                 <div

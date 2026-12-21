@@ -273,6 +273,22 @@ export interface PublishSourceGraphInput {
     edges: Array<SourceGraphEdgeInput>;
     nodes: Array<SourceGraphNodeInput>;
 }
+export type PublishStagingResult = {
+    __kind__: "ok";
+    ok: null;
+} | {
+    __kind__: "err";
+    err: string;
+};
+export interface PublishedGraphSlice {
+    curations: Array<Curation>;
+    edges: Array<GraphEdge>;
+    locations: Array<Location>;
+    swarms: Array<Swarm>;
+    lawTokens: Array<LawToken>;
+    nextCursor?: bigint;
+    interpretationTokens: Array<InterpretationToken>;
+}
 export interface PublishedSourceGraphMeta {
     id: string;
     creator: Principal;
@@ -329,6 +345,59 @@ export interface SourceGraphNodeInput {
 export interface SourceRef {
     url: string;
     name: string;
+}
+export interface StagedEdgeOpsPage {
+    ops: Array<EdgeOperation>;
+    nextOffset: bigint;
+}
+export interface StagedMappingsPage {
+    nextOffset: bigint;
+    mappings: Array<[string, NodeId]>;
+}
+export interface StagedNodeOpsPage {
+    ops: Array<NodeOperation>;
+    nextOffset: bigint;
+}
+export type StagedPublishCommitResult = {
+    __kind__: "error";
+    error: {
+        message: string;
+        failedAt?: {
+            name: string;
+            nodeType: string;
+        };
+    };
+} | {
+    __kind__: "success";
+    success: {
+        publishedSourceGraphId?: string;
+        buzzCost: bigint;
+        nodeMappingCount: bigint;
+        message: string;
+    };
+};
+export interface StagedPublishPreview {
+    edgeOperationCount: bigint;
+    buzzCost: bigint;
+    nodeOpsWithAttributesCount: bigint;
+    summary: {
+        hierarchyEdgesToCreate: bigint;
+        edgesToCreate: bigint;
+        edgesToUpdate: bigint;
+        attributesAdded: bigint;
+        sourcesAdded: bigint;
+        nodesToCreate: bigint;
+        nodesToUpdate: bigint;
+    };
+    nodeOpsWithSourcesCount: bigint;
+    perTypeCreates: {
+        lawEntity: bigint;
+        swarm: bigint;
+        interpEntity: bigint;
+        curation: bigint;
+        location: bigint;
+    };
+    nodeOperationCount: bigint;
 }
 export interface Swarm {
     id: NodeId;
@@ -599,6 +668,9 @@ export interface backendInterface {
         __kind__: "err";
         err: string;
     }>;
+    appendPublishStagingEdges(stagingId: string, edges: Array<SourceGraphEdgeInput>): Promise<PublishStagingResult>;
+    appendPublishStagingMappings(stagingId: string, mappings: Array<[string, NodeId]>): Promise<PublishStagingResult>;
+    appendPublishStagingNodes(stagingId: string, nodes: Array<SourceGraphNodeInput>): Promise<PublishStagingResult>;
     approvePluginBinding(pluginPubKey: Principal): Promise<void>;
     archiveNode(nodeId: NodeId): Promise<void>;
     assignCallerUserRole(user: Principal, role: UserRole): Promise<void>;
@@ -609,6 +681,7 @@ export interface backendInterface {
         __kind__: "err";
         err: string;
     }>;
+    beginPublishStaging(): Promise<string>;
     clearBlogPassword(): Promise<{
         __kind__: "ok";
         ok: null;
@@ -617,6 +690,7 @@ export interface backendInterface {
         err: string;
     }>;
     commitPublishSourceGraph(input: PublishSourceGraphInput, existingMappings: Array<[string, NodeId]>, comment: string): Promise<PublishCommitResult>;
+    commitStagedPublish(stagingId: string, comment: string): Promise<StagedPublishCommitResult>;
     commitXyzWrite(writerXyz: Principal, writeId: string, expectedDigest: string, mutualFollowXyz: Array<Principal>, input: XyzPostInput): Promise<XyzCommitResult>;
     confirmLink(code: string, xyzPrincipal: Principal): Promise<{
         __kind__: "ok";
@@ -650,10 +724,12 @@ export interface backendInterface {
         __kind__: "err";
         err: string;
     }>;
+    discardPublishStaging(stagingId: string): Promise<void>;
     ensureContributionsMigrated(publishedGraphId: string): Promise<void>;
     generateApiKey(): Promise<string>;
     generateBuzzSecret(score: bigint): Promise<string>;
     generateInviteCodes(count: bigint, validDays: bigint): Promise<Array<string>>;
+    generateSpecialBuzzCode(validDays: bigint): Promise<string>;
     getAllPublishedSourceGraphs(): Promise<Array<PublishedSourceGraphMeta>>;
     /**
      * / Called by the Obsidian plugin to retrieve and clear pending vault push data.
@@ -697,7 +773,12 @@ export interface backendInterface {
     getNotesData(): Promise<string | null>;
     getPendingPluginBindings(): Promise<Array<Principal>>;
     getPluginBindingStatus(): Promise<boolean>;
+    getPublishedGraphPageStarts(publishedId: string): Promise<Array<bigint> | null>;
+    getPublishedGraphSlice(publishedId: string, cursor: bigint): Promise<PublishedGraphSlice | null>;
     getPublishedSourceGraph(publishedId: string): Promise<GraphData | null>;
+    getStagedCommitMappings(stagingId: string, offset: bigint): Promise<StagedMappingsPage>;
+    getStagedPreviewEdgeOps(stagingId: string, offset: bigint): Promise<StagedEdgeOpsPage>;
+    getStagedPreviewNodeOps(stagingId: string, offset: bigint): Promise<StagedNodeOpsPage>;
     getTelegramConfig(): Promise<{
         chatId: string;
         botToken: string;
@@ -746,6 +827,7 @@ export interface backendInterface {
         err: string;
     }>;
     previewPublishSourceGraph(input: PublishSourceGraphInput, existingMappings: Array<[string, NodeId]>): Promise<PublishPreviewResult>;
+    previewStagedPublish(stagingId: string): Promise<StagedPublishPreview>;
     previewXyzWrite(writerXyz: Principal, writeId: string, mutualFollowXyz: Array<Principal>, input: XyzPostInput): Promise<XyzPreviewResult>;
     /**
      * / Called by the web app user (via II) to stage notes for Obsidian vault export.

@@ -31,9 +31,15 @@ export function formatHelpText(): string {
     /archive name=lawtoken123
 
 /buzz <count>,<days>  (admin only)
-  Generate invite codes worth 100 Buzz each
+  Generate invite codes worth 500 Buzz each
   Example:
     /buzz 5,7
+
+/buzz special
+  Generate one invite code worth 50,000 Buzz, valid for 7 days
+  (admin only)
+  Example:
+    /buzz special
 
 /questions              (admin only)
   View tutorial questions submitted by visitors

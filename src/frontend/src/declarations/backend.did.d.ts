@@ -260,6 +260,17 @@ export interface PublishSourceGraphInput {
   'edges' : Array<SourceGraphEdgeInput>,
   'nodes' : Array<SourceGraphNodeInput>,
 }
+export type PublishStagingResult = { 'ok' : null } |
+  { 'err' : string };
+export interface PublishedGraphSlice {
+  'curations' : Array<Curation>,
+  'edges' : Array<GraphEdge>,
+  'locations' : Array<Location>,
+  'swarms' : Array<Swarm>,
+  'lawTokens' : Array<LawToken>,
+  'nextCursor' : [] | [bigint],
+  'interpretationTokens' : Array<InterpretationToken>,
+}
 export interface PublishedSourceGraphMeta {
   'id' : string,
   'creator' : Principal,
@@ -301,6 +312,55 @@ export interface SourceGraphNodeInput {
   'nodeType' : string,
 }
 export interface SourceRef { 'url' : string, 'name' : string }
+export interface StagedEdgeOpsPage {
+  'ops' : Array<EdgeOperation>,
+  'nextOffset' : bigint,
+}
+export interface StagedMappingsPage {
+  'nextOffset' : bigint,
+  'mappings' : Array<[string, NodeId]>,
+}
+export interface StagedNodeOpsPage {
+  'ops' : Array<NodeOperation>,
+  'nextOffset' : bigint,
+}
+export type StagedPublishCommitResult = {
+    'error' : {
+      'message' : string,
+      'failedAt' : [] | [{ 'name' : string, 'nodeType' : string }],
+    }
+  } |
+  {
+    'success' : {
+      'publishedSourceGraphId' : [] | [string],
+      'buzzCost' : bigint,
+      'nodeMappingCount' : bigint,
+      'message' : string,
+    }
+  };
+export interface StagedPublishPreview {
+  'edgeOperationCount' : bigint,
+  'buzzCost' : bigint,
+  'nodeOpsWithAttributesCount' : bigint,
+  'summary' : {
+    'hierarchyEdgesToCreate' : bigint,
+    'edgesToCreate' : bigint,
+    'edgesToUpdate' : bigint,
+    'attributesAdded' : bigint,
+    'sourcesAdded' : bigint,
+    'nodesToCreate' : bigint,
+    'nodesToUpdate' : bigint,
+  },
+  'nodeOpsWithSourcesCount' : bigint,
+  'perTypeCreates' : {
+    'lawEntity' : bigint,
+    'swarm' : bigint,
+    'interpEntity' : bigint,
+    'curation' : bigint,
+    'location' : bigint,
+  },
+  'nodeOperationCount' : bigint,
+}
 export interface Swarm {
   'id' : NodeId,
   'creator' : Principal,
@@ -504,14 +564,31 @@ export interface _SERVICE {
     { 'ok' : null } |
       { 'err' : string }
   >,
+  'appendPublishStagingEdges' : ActorMethod<
+    [string, Array<SourceGraphEdgeInput>],
+    PublishStagingResult
+  >,
+  'appendPublishStagingMappings' : ActorMethod<
+    [string, Array<[string, NodeId]>],
+    PublishStagingResult
+  >,
+  'appendPublishStagingNodes' : ActorMethod<
+    [string, Array<SourceGraphNodeInput>],
+    PublishStagingResult
+  >,
   'approvePluginBinding' : ActorMethod<[Principal], undefined>,
   'archiveNode' : ActorMethod<[NodeId], undefined>,
   'assignCallerUserRole' : ActorMethod<[Principal, UserRole], undefined>,
   'beginLink' : ActorMethod<[], { 'ok' : string } | { 'err' : string }>,
+  'beginPublishStaging' : ActorMethod<[], string>,
   'clearBlogPassword' : ActorMethod<[], { 'ok' : null } | { 'err' : string }>,
   'commitPublishSourceGraph' : ActorMethod<
     [PublishSourceGraphInput, Array<[string, NodeId]>, string],
     PublishCommitResult
+  >,
+  'commitStagedPublish' : ActorMethod<
+    [string, string],
+    StagedPublishCommitResult
   >,
   'commitXyzWrite' : ActorMethod<
     [Principal, string, string, Array<Principal>, XyzPostInput],
@@ -550,10 +627,12 @@ export interface _SERVICE {
     { 'ok' : Uint8Array } |
       { 'err' : string }
   >,
+  'discardPublishStaging' : ActorMethod<[string], undefined>,
   'ensureContributionsMigrated' : ActorMethod<[string], undefined>,
   'generateApiKey' : ActorMethod<[], string>,
   'generateBuzzSecret' : ActorMethod<[bigint], string>,
   'generateInviteCodes' : ActorMethod<[bigint, bigint], Array<string>>,
+  'generateSpecialBuzzCode' : ActorMethod<[bigint], string>,
   'getAllPublishedSourceGraphs' : ActorMethod<
     [],
     Array<PublishedSourceGraphMeta>
@@ -601,7 +680,15 @@ export interface _SERVICE {
   'getNotesData' : ActorMethod<[], [] | [string]>,
   'getPendingPluginBindings' : ActorMethod<[], Array<Principal>>,
   'getPluginBindingStatus' : ActorMethod<[], boolean>,
+  'getPublishedGraphPageStarts' : ActorMethod<[string], [] | [Array<bigint>]>,
+  'getPublishedGraphSlice' : ActorMethod<
+    [string, bigint],
+    [] | [PublishedGraphSlice]
+  >,
   'getPublishedSourceGraph' : ActorMethod<[string], [] | [GraphData]>,
+  'getStagedCommitMappings' : ActorMethod<[string, bigint], StagedMappingsPage>,
+  'getStagedPreviewEdgeOps' : ActorMethod<[string, bigint], StagedEdgeOpsPage>,
+  'getStagedPreviewNodeOps' : ActorMethod<[string, bigint], StagedNodeOpsPage>,
   'getTelegramConfig' : ActorMethod<
     [],
     [] | [{ 'chatId' : string, 'botToken' : string }]
@@ -657,6 +744,7 @@ export interface _SERVICE {
     [PublishSourceGraphInput, Array<[string, NodeId]>],
     PublishPreviewResult
   >,
+  'previewStagedPublish' : ActorMethod<[string], StagedPublishPreview>,
   'previewXyzWrite' : ActorMethod<
     [Principal, string, Array<Principal>, XyzPostInput],
     XyzPreviewResult

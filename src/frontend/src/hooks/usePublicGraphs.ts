@@ -6,6 +6,7 @@ import type {
   GraphData,
   backendInterface,
 } from "../backend.d";
+import { fetchPublishedGraphData } from "../utils/publishedGraphData";
 
 // ---------------------------------------------------------------------------
 // Types — re-exported for consumers
@@ -66,8 +67,7 @@ export function usePublishedGraphData(id: string | null) {
     queryKey: ["publishedGraphData", id],
     queryFn: async (): Promise<GraphData | null> => {
       if (!actor || !id) return null;
-      // getPublishedSourceGraph returns GraphData | null (generated binding handles optional)
-      return actor.getPublishedSourceGraph(id);
+      return fetchPublishedGraphData(actor, id);
     },
     enabled: !!actor && !isFetching && !!id,
   });
@@ -87,7 +87,7 @@ export function useAllPublishedGraphDatas() {
       queryKey: ["publishedGraphData", meta.id] as const,
       queryFn: async (): Promise<GraphData | null> => {
         if (!actor) return null;
-        return actor.getPublishedSourceGraph(meta.id);
+        return fetchPublishedGraphData(actor, meta.id);
       },
       enabled: !!actor && !isFetching && metas !== undefined,
     })),

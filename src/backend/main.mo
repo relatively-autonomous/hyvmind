@@ -343,6 +343,16 @@ actor {
     sources : [SourceRef];
   };
 
+  type PublishedGraphSlice = {
+    curations : [Curation];
+    swarms : [Swarm];
+    locations : [Location];
+    lawTokens : [LawToken];
+    interpretationTokens : [InterpretationToken];
+    edges : [GraphEdge];
+    nextCursor : ?Nat;
+  };
+
   // OwnedGraphData type for only caller-owned nodes
   type OwnedGraphData = {
     curations : [Curation];
@@ -448,6 +458,75 @@ actor {
       message : Text;
       failedAt : ?{ nodeType : Text; name : Text };
     };
+  };
+
+  // Staged (chunked) publish types for large graphs
+  type StagedPublishPreview = {
+    summary : {
+      nodesToCreate : Nat;
+      nodesToUpdate : Nat;
+      edgesToCreate : Nat;
+      edgesToUpdate : Nat;
+      hierarchyEdgesToCreate : Nat;
+      attributesAdded : Nat;
+      sourcesAdded : Nat;
+    };
+    buzzCost : Int;
+    perTypeCreates : {
+      curation : Nat;
+      swarm : Nat;
+      location : Nat;
+      lawEntity : Nat;
+      interpEntity : Nat;
+    };
+    nodeOperationCount : Nat;
+    edgeOperationCount : Nat;
+    nodeOpsWithAttributesCount : Nat;
+    nodeOpsWithSourcesCount : Nat;
+  };
+
+  type StagedNodeOpsPage = {
+    ops : [NodeOperation];
+    nextOffset : Nat;
+  };
+
+  type StagedEdgeOpsPage = {
+    ops : [EdgeOperation];
+    nextOffset : Nat;
+  };
+
+  type StagedMappingsPage = {
+    mappings : [(Text, NodeId)];
+    nextOffset : Nat;
+  };
+
+  type StagedPublishCommitResult = {
+    #success : {
+      message : Text;
+      publishedSourceGraphId : ?Text;
+      buzzCost : Int;
+      nodeMappingCount : Nat;
+    };
+    #error : {
+      message : Text;
+      failedAt : ?{ nodeType : Text; name : Text };
+    };
+  };
+
+  type PublishStagingResult = {
+    #ok;
+    #err : Text;
+  };
+
+  type PublishStaging = {
+    owner : Principal;
+    createdAt : Int;
+    bytes : Nat;
+    nodes : List.List<SourceGraphNodeInput>;
+    edges : List.List<SourceGraphEdgeInput>;
+    mappings : List.List<(Text, NodeId)>;
+    preview : ?PublishPreviewResult;
+    commitMappings : ?[(Text, NodeId)];
   };
 
   // ── xyz Write Channel Types ─────────────────────────────────────────────────
@@ -790,6 +869,19 @@ actor {
 
   // Published source graph metadata
   var publishedSourceGraphs = Map.empty<Text, PublishedSourceGraphMeta>();
+
+  // Transient staging for chunked publish uploads (contents are disposable and
+  // intentionally cleared on upgrade / expiry).
+  transient var publishStaging = Map.empty<Text, PublishStaging>();
+  transient var publishStagingCounter : Nat = 0;
+  let PUBLISH_STAGING_TTL : Int = 30 * 60 * 1_000_000_000;
+  let PUBLISH_STAGING_MAX_ACTIVE : Nat = 8;
+  let PUBLISH_STAGING_MAX_BYTES : Nat = 50_000_000;
+  let PUBLISH_STAGING_PAGE_BUDGET : Nat = 400_000;
+  let PUBLISH_STAGING_MAX_PAGE_OPS : Nat = 800;
+  let PUBLISH_STAGING_MAX_NODES : Nat = 100_000;
+  let PUBLISH_STAGING_MAX_EDGES : Nat = 200_000;
+  let PUBLISH_STAGING_MAX_MAPPINGS : Nat = 100_000;
 
   // Content version per published graph. Kept in a separate map so the stable
   // PublishedSourceGraphMeta type is unchanged (no migration). The public API
@@ -3181,16 +3273,17 @@ actor {
     secretId;
   };
 
-  public shared (msg) func generateInviteCodes(count : Nat, validDays : Nat) : async [Text] {
-    if (not AccessControl.isAdmin(accessControlState, msg.caller)) {
-      Runtime.trap("Unauthorized: Only admins can generate invite codes");
-    };
+  func generateInviteCodesWithPoints(
+    caller : Principal,
+    count : Nat,
+    validDays : Nat,
+    points : Int
+  ) : async [Text] {
     let codesBuffer = List.empty<Text>();
     let now = Time.now();
     let expiryTime = now + validDays * 86_400_000_000_000;
     let randomBlob = await Random.blob();
     let baseBytes = randomBlob.toArray();
-    let points = 500 * BUZZ_DECIMALS;
     var i = 0;
     while (i < count) {
       let offset = (i * 4) % 28;
@@ -3198,7 +3291,7 @@ actor {
       let b1 = baseBytes[offset + 1] ^ Nat8.fromNat((i / 256) % 256);
       let hex = HEX_CHARS[(b0 >> 4).toNat()] # HEX_CHARS[(b0 & 0x0f).toNat()]
              # HEX_CHARS[(b1 >> 4).toNat()] # HEX_CHARS[(b1 & 0x0f).toNat()];
-      let secretId = "invite-" # msg.caller.toText() # "-" # now.toText() # "-" # i.toText() # "-" # hex;
+      let secretId = "invite-" # caller.toText() # "-" # now.toText() # "-" # i.toText() # "-" # hex;
       let rec : BuzzSecretRecord = {
         points;
         createdAt = now;
@@ -3210,6 +3303,31 @@ actor {
       i += 1;
     };
     codesBuffer.toArray();
+  };
+
+  public shared (msg) func generateInviteCodes(count : Nat, validDays : Nat) : async [Text] {
+    if (not AccessControl.isAdmin(accessControlState, msg.caller)) {
+      Runtime.trap("Unauthorized: Only admins can generate invite codes");
+    };
+    await generateInviteCodesWithPoints(
+      msg.caller,
+      count,
+      validDays,
+      500 * BUZZ_DECIMALS,
+    );
+  };
+
+  public shared (msg) func generateSpecialBuzzCode(validDays : Nat) : async Text {
+    if (not AccessControl.isAdmin(accessControlState, msg.caller)) {
+      Runtime.trap("Unauthorized: Only admins can generate invite codes");
+    };
+    let codes = await generateInviteCodesWithPoints(
+      msg.caller,
+      1,
+      validDays,
+      50_000 * BUZZ_DECIMALS,
+    );
+    codes[0];
   };
 
   public shared (msg) func redeemBuzzSecret(secret : Text) : async { #ok : Text; #err : Text } {
@@ -4591,14 +4709,12 @@ actor {
 
   // ─── commitPublishSourceGraph: Atomic commit with rollback ───────────────────
 
-  public shared ({ caller }) func commitPublishSourceGraph(
+  func commitPublishLogic(
+    caller : Principal,
     input : PublishSourceGraphInput,
     existingMappings : [(Text, NodeId)],
     comment : Text
-  ) : async PublishCommitResult {
-    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
-      return #error({ message = "Not authorized"; failedAt = null });
-    };
+  ) : PublishCommitResult {
     let publishComment = normalizePublishComment(comment);
     if (input.nodes.size() == 0) {
       return #error({ message = "Empty graph"; failedAt = null });
@@ -5658,94 +5774,440 @@ actor {
     });
   };
 
+  public shared ({ caller }) func commitPublishSourceGraph(
+    input : PublishSourceGraphInput,
+    existingMappings : [(Text, NodeId)],
+    comment : Text
+  ) : async PublishCommitResult {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      return #error({ message = "Not authorized"; failedAt = null });
+    };
+    commitPublishLogic(caller, input, existingMappings, comment)
+  };
+
+  // ─── Chunked publish staging (large graphs exceeding message size limits) ────
+
+  func cleanupPublishStaging() {
+    let now = Time.now();
+    let expired = List.empty<Text>();
+    for ((id, st) in publishStaging.entries()) {
+      if (now - st.createdAt > PUBLISH_STAGING_TTL) { expired.add(id) };
+    };
+    for (id in expired.values()) { publishStaging.remove(id) };
+  };
+
+  func ownedPublishStaging(stagingId : Text, caller : Principal) : ?PublishStaging {
+    switch (publishStaging.get(stagingId)) {
+      case (null) { null };
+      case (?st) {
+        if (Principal.equal(st.owner, caller)) { ?st } else { null };
+      };
+    };
+  };
+
+  func requireUserAccess(caller : Principal, action : Text) {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      Runtime.trap("Unauthorized: Only users can " # action);
+    };
+  };
+
+  func newNodeOpSize(op : NodeOperation) : Nat {
+    var n : Nat = 64 + op.nodeType.size() + op.localName.size();
+    switch (op.backendId) { case (?id) { n += 16 + id.size() }; case (null) {} };
+    switch (op.parentName) { case (?p) { n += 16 + p.size() }; case (null) {} };
+    switch (op.action) {
+      case (#create) {};
+      case (#update(changes)) {
+        for (c in changes.vals()) {
+          n += 48 + c.key.size();
+          for (wv in c.oldValues.vals()) { n += 24 + wv.value.size() };
+          for (v in c.newValues.vals()) { n += 8 + v.size() };
+          for (wv in c.newWeightedValues.vals()) { n += 24 + wv.value.size() };
+        };
+      };
+    };
+    for ((k, vals) in op.attributes.vals()) {
+      n += 16 + k.size();
+      for (v in vals.vals()) { n += 8 + v.size() };
+    };
+    for (s in op.sourceChanges.vals()) { n += 24 + s.name.size() + s.url.size() };
+    n;
+  };
+
+  func newEdgeOpSize(op : EdgeOperation) : Nat {
+    var n : Nat = 64 + op.sourceName.size() + op.targetName.size();
+    switch (op.sourceId) { case (?id) { n += 16 + id.size() }; case (null) {} };
+    switch (op.targetId) { case (?id) { n += 16 + id.size() }; case (null) {} };
+    switch (op.action) {
+      case (#create) {};
+      case (#update(update)) {
+        for (l in update.newLabels.vals()) { n += 8 + l.size() };
+      };
+    };
+    for (l in op.labels.vals()) { n += 8 + l.size() };
+    n;
+  };
+
+  func newMappingPairSize(pair : (Text, NodeId)) : Nat {
+    32 + pair.0.size() + pair.1.size();
+  };
+
+  func nodeInputSize(node : SourceGraphNodeInput) : Nat {
+    var n : Nat = 64 + node.name.size() + node.nodeType.size();
+    switch (node.id) { case (?v) { n += 16 + v.size() }; case (null) {} };
+    switch (node.jurisdiction) { case (?v) { n += 16 + v.size() }; case (null) {} };
+    switch (node.content) { case (?v) { n += 16 + v.size() }; case (null) {} };
+    switch (node.parentName) { case (?v) { n += 16 + v.size() }; case (null) {} };
+    for (t in node.tags.vals()) { n += 8 + t.size() };
+    for ((k, vals) in node.attributes.vals()) {
+      n += 16 + k.size();
+      for (v in vals.vals()) { n += 8 + v.size() };
+    };
+    for (s in node.sources.vals()) { n += 24 + s.name.size() + s.url.size() };
+    n;
+  };
+
+  func nodeInputBytes(nodes : [SourceGraphNodeInput]) : Nat {
+    var total : Nat = 0;
+    for (node in nodes.vals()) { total += nodeInputSize(node) };
+    total;
+  };
+
+  func edgeInputBytes(edges : [SourceGraphEdgeInput]) : Nat {
+    var total : Nat = 0;
+    for (edge in edges.vals()) {
+      total += 64 + edge.sourceName.size() + edge.targetName.size() + edge.edgeLabel.size();
+    };
+    total;
+  };
+
+  func mappingInputBytes(mappings : [(Text, NodeId)]) : Nat {
+    var total : Nat = 0;
+    for (pair in mappings.vals()) { total += newMappingPairSize(pair) };
+    total;
+  };
+
+  func takeNodeOpsPage(ops : [NodeOperation], offset : Nat) : StagedNodeOpsPage {
+    let out = List.empty<NodeOperation>();
+    var i = offset;
+    var cost : Nat = 0;
+    var keepGoing = true;
+    while (i < ops.size() and out.size() < PUBLISH_STAGING_MAX_PAGE_OPS and keepGoing) {
+      let op = ops[i];
+      let opCost = newNodeOpSize(op);
+      if (out.size() > 0 and cost + opCost > PUBLISH_STAGING_PAGE_BUDGET) {
+        keepGoing := false;
+      } else {
+        out.add(op);
+        cost += opCost;
+        i += 1;
+      };
+    };
+    { ops = out.toArray(); nextOffset = i };
+  };
+
+  func takeEdgeOpsPage(ops : [EdgeOperation], offset : Nat) : StagedEdgeOpsPage {
+    let out = List.empty<EdgeOperation>();
+    var i = offset;
+    var cost : Nat = 0;
+    var keepGoing = true;
+    while (i < ops.size() and out.size() < PUBLISH_STAGING_MAX_PAGE_OPS and keepGoing) {
+      let op = ops[i];
+      let opCost = newEdgeOpSize(op);
+      if (out.size() > 0 and cost + opCost > PUBLISH_STAGING_PAGE_BUDGET) {
+        keepGoing := false;
+      } else {
+        out.add(op);
+        cost += opCost;
+        i += 1;
+      };
+    };
+    { ops = out.toArray(); nextOffset = i };
+  };
+
+  func takeMappingsPage(mappings : [(Text, NodeId)], offset : Nat) : StagedMappingsPage {
+    let out = List.empty<(Text, NodeId)>();
+    var i = offset;
+    var cost : Nat = 0;
+    var keepGoing = true;
+    while (i < mappings.size() and out.size() < PUBLISH_STAGING_MAX_PAGE_OPS and keepGoing) {
+      let pair = mappings[i];
+      let pairCost = newMappingPairSize(pair);
+      if (out.size() > 0 and cost + pairCost > PUBLISH_STAGING_PAGE_BUDGET) {
+        keepGoing := false;
+      } else {
+        out.add(pair);
+        cost += pairCost;
+        i += 1;
+      };
+    };
+    { mappings = out.toArray(); nextOffset = i };
+  };
+
+  public shared ({ caller }) func beginPublishStaging() : async Text {
+    requireUserAccess(caller, "stage a publish");
+    cleanupPublishStaging();
+    // One active staging per caller; cap total active stagings globally.
+    let mine = List.empty<Text>();
+    for ((id, st) in publishStaging.entries()) {
+      if (Principal.equal(st.owner, caller)) { mine.add(id) };
+    };
+    for (id in mine.values()) { publishStaging.remove(id) };
+    if (publishStaging.size() >= PUBLISH_STAGING_MAX_ACTIVE) {
+      var oldestId : ?Text = null;
+      var oldestTime : Int = Time.now() + 1;
+      for ((id, st) in publishStaging.entries()) {
+        if (st.createdAt < oldestTime) { oldestTime := st.createdAt; oldestId := ?id };
+      };
+      switch (oldestId) { case (?id) { publishStaging.remove(id) }; case (null) {} };
+    };
+    publishStagingCounter += 1;
+    let stagingId = "ps-" # publishStagingCounter.toText() # "-" # Time.now().toText();
+    publishStaging.add(stagingId, {
+      owner = caller;
+      createdAt = Time.now();
+      bytes = 0;
+      nodes = List.empty<SourceGraphNodeInput>();
+      edges = List.empty<SourceGraphEdgeInput>();
+      mappings = List.empty<(Text, NodeId)>();
+      preview = null;
+      commitMappings = null;
+    });
+    stagingId
+  };
+
+  public shared ({ caller }) func appendPublishStagingNodes(
+    stagingId : Text,
+    nodes : [SourceGraphNodeInput]
+  ) : async PublishStagingResult {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      return #err("Not authorized");
+    };
+    cleanupPublishStaging();
+    switch (ownedPublishStaging(stagingId, caller)) {
+      case (null) { #err("Publish staging expired; reopen preview") };
+      case (?st) {
+        let addedBytes = nodeInputBytes(nodes);
+        if (st.nodes.size() + nodes.size() > PUBLISH_STAGING_MAX_NODES) {
+          return #err("Too many nodes in publish staging");
+        };
+        if (st.bytes + addedBytes > PUBLISH_STAGING_MAX_BYTES) {
+          return #err("Publish staging is too large");
+        };
+        for (node in nodes.vals()) { st.nodes.add(node) };
+        publishStaging.add(stagingId, { st with bytes = st.bytes + addedBytes });
+        #ok;
+      };
+    };
+  };
+
+  public shared ({ caller }) func appendPublishStagingEdges(
+    stagingId : Text,
+    edges : [SourceGraphEdgeInput]
+  ) : async PublishStagingResult {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      return #err("Not authorized");
+    };
+    cleanupPublishStaging();
+    switch (ownedPublishStaging(stagingId, caller)) {
+      case (null) { #err("Publish staging expired; reopen preview") };
+      case (?st) {
+        let addedBytes = edgeInputBytes(edges);
+        if (st.edges.size() + edges.size() > PUBLISH_STAGING_MAX_EDGES) {
+          return #err("Too many edges in publish staging");
+        };
+        if (st.bytes + addedBytes > PUBLISH_STAGING_MAX_BYTES) {
+          return #err("Publish staging is too large");
+        };
+        for (edge in edges.vals()) { st.edges.add(edge) };
+        publishStaging.add(stagingId, { st with bytes = st.bytes + addedBytes });
+        #ok;
+      };
+    };
+  };
+
+  public shared ({ caller }) func appendPublishStagingMappings(
+    stagingId : Text,
+    mappings : [(Text, NodeId)]
+  ) : async PublishStagingResult {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      return #err("Not authorized");
+    };
+    cleanupPublishStaging();
+    switch (ownedPublishStaging(stagingId, caller)) {
+      case (null) { #err("Publish staging expired; reopen preview") };
+      case (?st) {
+        let addedBytes = mappingInputBytes(mappings);
+        if (st.mappings.size() + mappings.size() > PUBLISH_STAGING_MAX_MAPPINGS) {
+          return #err("Too many mappings in publish staging");
+        };
+        if (st.bytes + addedBytes > PUBLISH_STAGING_MAX_BYTES) {
+          return #err("Publish staging is too large");
+        };
+        for (pair in mappings.vals()) { st.mappings.add(pair) };
+        publishStaging.add(stagingId, { st with bytes = st.bytes + addedBytes });
+        #ok;
+      };
+    };
+  };
+
+  public shared ({ caller }) func previewStagedPublish(stagingId : Text) : async StagedPublishPreview {
+    requireUserAccess(caller, "preview publish");
+    cleanupPublishStaging();
+    switch (ownedPublishStaging(stagingId, caller)) {
+      case (null) { Runtime.trap("Publish staging expired; reopen preview") };
+      case (?st) {
+        let input : PublishSourceGraphInput = {
+          nodes = st.nodes.toArray();
+          edges = st.edges.toArray();
+        };
+        let result = previewLogic(caller, input, st.mappings.toArray());
+        var curations : Nat = 0;
+        var swarms : Nat = 0;
+        var locations : Nat = 0;
+        var lawEntities : Nat = 0;
+        var interpEntities : Nat = 0;
+        var withAttrs : Nat = 0;
+        var withSources : Nat = 0;
+        for (op in result.nodeOperations.vals()) {
+          switch (op.action) {
+            case (#create) {
+              if (op.nodeType == "curation") { curations += 1 }
+              else if (op.nodeType == "swarm") { swarms += 1 }
+              else if (op.nodeType == "location") { locations += 1 }
+              else if (op.nodeType == "lawEntity") { lawEntities += 1 }
+              else if (op.nodeType == "interpEntity") { interpEntities += 1 };
+              if (op.attributes.size() > 0) { withAttrs += 1 };
+            };
+            case (#update(changes)) {
+              if (changes.size() > 0) { withAttrs += 1 };
+            };
+          };
+          if (op.sourceChanges.size() > 0) { withSources += 1 };
+        };
+        publishStaging.add(stagingId, { st with preview = ?result });
+        {
+          summary = result.summary;
+          buzzCost = result.buzzCost;
+          perTypeCreates = {
+            curation = curations;
+            swarm = swarms;
+            location = locations;
+            lawEntity = lawEntities;
+            interpEntity = interpEntities;
+          };
+          nodeOperationCount = result.nodeOperations.size();
+          edgeOperationCount = result.edgeOperations.size();
+          nodeOpsWithAttributesCount = withAttrs;
+          nodeOpsWithSourcesCount = withSources;
+        }
+      };
+    };
+  };
+
+  public query ({ caller }) func getStagedPreviewNodeOps(
+    stagingId : Text,
+    offset : Nat
+  ) : async StagedNodeOpsPage {
+    requireUserAccess(caller, "read preview details");
+    switch (ownedPublishStaging(stagingId, caller)) {
+      case (null) { Runtime.trap("Publish staging not found") };
+      case (?st) {
+        switch (st.preview) {
+          case (null) { Runtime.trap("Preview not ready") };
+          case (?result) { takeNodeOpsPage(result.nodeOperations, offset) };
+        };
+      };
+    };
+  };
+
+  public query ({ caller }) func getStagedPreviewEdgeOps(
+    stagingId : Text,
+    offset : Nat
+  ) : async StagedEdgeOpsPage {
+    requireUserAccess(caller, "read preview details");
+    switch (ownedPublishStaging(stagingId, caller)) {
+      case (null) { Runtime.trap("Publish staging not found") };
+      case (?st) {
+        switch (st.preview) {
+          case (null) { Runtime.trap("Preview not ready") };
+          case (?result) { takeEdgeOpsPage(result.edgeOperations, offset) };
+        };
+      };
+    };
+  };
+
+  public shared ({ caller }) func commitStagedPublish(
+    stagingId : Text,
+    comment : Text
+  ) : async StagedPublishCommitResult {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      return #error({ message = "Not authorized"; failedAt = null });
+    };
+    cleanupPublishStaging();
+    switch (ownedPublishStaging(stagingId, caller)) {
+      case (null) { #error({ message = "Publish staging expired; reopen preview"; failedAt = null }) };
+      case (?st) {
+        let input : PublishSourceGraphInput = {
+          nodes = st.nodes.toArray();
+          edges = st.edges.toArray();
+        };
+        let result = commitPublishLogic(caller, input, st.mappings.toArray(), comment);
+        switch (result) {
+          case (#success(success)) {
+            publishStaging.add(stagingId, {
+              owner = st.owner;
+              createdAt = Time.now();
+              bytes = 0;
+              nodes = List.empty<SourceGraphNodeInput>();
+              edges = List.empty<SourceGraphEdgeInput>();
+              mappings = List.empty<(Text, NodeId)>();
+              preview = null;
+              commitMappings = ?success.nodeMappings;
+            });
+            #success({
+              message = success.message;
+              publishedSourceGraphId = success.publishedSourceGraphId;
+              buzzCost = success.buzzCost;
+              nodeMappingCount = success.nodeMappings.size();
+            })
+          };
+          case (#error(err)) { #error(err) };
+        };
+      };
+    };
+  };
+
+  public shared ({ caller }) func getStagedCommitMappings(
+    stagingId : Text,
+    offset : Nat
+  ) : async StagedMappingsPage {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      Runtime.trap("Unauthorized: Only users can read publish mappings");
+    };
+    cleanupPublishStaging();
+    switch (ownedPublishStaging(stagingId, caller)) {
+      case (null) { Runtime.trap("Publish staging not found") };
+      case (?st) {
+        switch (st.commitMappings) {
+          case (null) { Runtime.trap("No committed mappings") };
+          case (?mappings) { takeMappingsPage(mappings, offset) };
+        };
+      };
+    };
+  };
+
+  public shared ({ caller }) func discardPublishStaging(stagingId : Text) : async () {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      return;
+    };
+    switch (ownedPublishStaging(stagingId, caller)) {
+      case (null) {};
+      case (?_) { publishStaging.remove(stagingId) };
+    };
+  };
+
   // ─── Graph Helper Functions ─────────────────────────────────────────────────
-
-  func createInterpretationTokenNodes(parentTokenId : NodeId) : [GraphNode] {
-    let nodes = List.empty<GraphNode>();
-    for (interpretationToken in interpretationTokenMap.values()) {
-      if (interpretationToken.parentLawTokenId == parentTokenId
-          and not archivedNodes.containsKey(interpretationToken.id)) {
-        let node : GraphNode = {
-          id = interpretationToken.id;
-          nodeType = "interpretationToken";
-          tokenLabel = interpretationToken.title;
-          jurisdiction = null;
-          parentId = ?parentTokenId;
-          children = [];
-          customAttributes = interpretationToken.customAttributes;
-          sources = interpretationToken.sources;
-        };
-        nodes.add(node);
-      };
-    };
-    nodes.toArray();
-  };
-
-  func createLawTokenNodes(parentLocationId : NodeId) : [GraphNode] {
-    let nodes = List.empty<GraphNode>();
-    for (lawToken in lawTokenMap.values()) {
-      if (lawToken.parentLocationId == parentLocationId
-          and not archivedNodes.containsKey(lawToken.id)) {
-        let childNodes = createInterpretationTokenNodes(lawToken.id);
-        let node : GraphNode = {
-          id = lawToken.id;
-          nodeType = "lawToken";
-          tokenLabel = lawToken.tokenLabel;
-          jurisdiction = null;
-          parentId = ?parentLocationId;
-          children = childNodes;
-          customAttributes = lawToken.customAttributes;
-          sources = lawToken.sources;
-        };
-        nodes.add(node);
-      };
-    };
-    nodes.toArray();
-  };
-
-  func createLocationNodes(parentSwarmId : NodeId) : [GraphNode] {
-    let nodes = List.empty<GraphNode>();
-    for (location in locationMap.values()) {
-      if (location.parentSwarmId == parentSwarmId
-          and not archivedNodes.containsKey(location.id)) {
-        let childNodes = createLawTokenNodes(location.id);
-        let node : GraphNode = {
-          id = location.id;
-          nodeType = "location";
-          tokenLabel = location.title;
-          jurisdiction = null;
-          parentId = ?parentSwarmId;
-          children = childNodes;
-          customAttributes = location.customAttributes;
-          sources = location.sources;
-        };
-        nodes.add(node);
-      };
-    };
-    nodes.toArray();
-  };
-
-  func createSwarmNodes(parentCurationId : NodeId) : [GraphNode] {
-    let nodes = List.empty<GraphNode>();
-    for (swarm in swarmMap.values()) {
-      if (swarm.parentCurationId == parentCurationId
-          and not archivedNodes.containsKey(swarm.id)) {
-        let childNodes = createLocationNodes(swarm.id);
-        let node : GraphNode = {
-          id = swarm.id;
-          nodeType = "swarm";
-          tokenLabel = swarm.name;
-          jurisdiction = null;
-          parentId = ?parentCurationId;
-          children = childNodes;
-          customAttributes = swarm.customAttributes;
-          sources = swarm.sources;
-        };
-        nodes.add(node);
-      };
-    };
-    nodes.toArray();
-  };
 
   // ─── generatePublishedSourceGraphId: unique ID for a published source graph ───
   func generatePublishedSourceGraphId(creator : Principal) : Text {
@@ -6024,9 +6486,63 @@ actor {
     };
   };
 
-  // ─── getPublishedSourceGraph: Return full GraphData for a published graph ─────
-  public query func getPublishedSourceGraph(publishedId : Text) : async ?GraphData {
-    // Collect all curations belonging to this published graph
+  // ─── Published graph data helpers (flat O(N) collection + paged queries) ────
+
+  func graphTextCost(t : Text) : Nat {
+    t.encodeUtf8().size() + 4;
+  };
+
+  func graphWeightedAttributesCost(attrs : [WeightedAttribute]) : Nat {
+    var total : Nat = 8;
+    for (wa in attrs.vals()) {
+      total += 16 + graphTextCost(wa.key);
+      for (wv in wa.weightedValues.vals()) {
+        total += 12 + graphTextCost(wv.value) + 8;
+      };
+    };
+    total;
+  };
+
+  func graphSourcesCost(sources : [SourceRef]) : Nat {
+    var total : Nat = 8;
+    for (s in sources.vals()) {
+      total += 16 + graphTextCost(s.name) + graphTextCost(s.url);
+    };
+    total;
+  };
+
+  func graphCurationCost(c : Curation) : Nat {
+    80 + graphTextCost(c.id) + graphTextCost(c.name) + graphWeightedAttributesCost(c.customAttributes) + graphSourcesCost(c.sources);
+  };
+
+  func graphSwarmCost(sw : Swarm) : Nat {
+    var total = 96 + graphTextCost(sw.id) + graphTextCost(sw.name) + graphWeightedAttributesCost(sw.customAttributes) + graphSourcesCost(sw.sources);
+    for (t in sw.tags.vals()) { total += graphTextCost(t) };
+    switch (sw.forkSource) { case (?v) { total += graphTextCost(v) + 8 }; case (null) {} };
+    total;
+  };
+
+  func graphLocationCost(loc : Location) : Nat {
+    80 + graphTextCost(loc.id) + graphTextCost(loc.title) + graphTextCost(loc.parentSwarmId) + graphWeightedAttributesCost(loc.customAttributes) + graphSourcesCost(loc.sources);
+  };
+
+  func graphLawTokenCost(lt : LawToken) : Nat {
+    80 + graphTextCost(lt.id) + graphTextCost(lt.tokenLabel) + graphTextCost(lt.parentLocationId) + graphWeightedAttributesCost(lt.customAttributes) + graphSourcesCost(lt.sources);
+  };
+
+  func graphInterpTokenCost(it : InterpretationToken) : Nat {
+    var total = 96 + graphTextCost(it.id) + graphTextCost(it.title) + graphTextCost(it.parentLawTokenId) + graphWeightedAttributesCost(it.customAttributes) + graphSourcesCost(it.sources);
+    for (cv in it.contentVersions.vals()) {
+      total += 48 + graphTextCost(cv.content);
+    };
+    total;
+  };
+
+  func graphEdgeCost(e : GraphEdge) : Nat {
+    64 + graphTextCost(e.source) + graphTextCost(e.target) + graphTextCost(e.edgeLabel);
+  };
+
+  func collectPublishedGraphData(publishedId : Text) : ?GraphData {
     let matchingCurations = List.empty<Curation>();
     for ((cid, curation) in curationMap.entries()) {
       switch (curationToPublishedGraphId.get(cid)) {
@@ -6036,46 +6552,35 @@ actor {
         case (null) {};
       };
     };
-
     if (matchingCurations.isEmpty()) { return null };
 
-    // Build a Set of all node IDs belonging to this published graph
     let publishedNodeIds = Set.empty<NodeId>();
     let collectedSwarms = List.empty<Swarm>();
     let collectedLocations = List.empty<Location>();
     let collectedLawTokens = List.empty<LawToken>();
     let collectedInterpTokens = List.empty<InterpretationToken>();
 
-    // Add curation IDs
     for (curation in matchingCurations.values()) {
       publishedNodeIds.add(curation.id);
     };
-
-    // Collect swarms whose parentCurationId is in the set
     for (swarm in swarmMap.values()) {
       if (publishedNodeIds.contains(swarm.parentCurationId)) {
         collectedSwarms.add(swarm);
         publishedNodeIds.add(swarm.id);
       };
     };
-
-    // Collect locations whose parentSwarmId is in the set
     for (location in locationMap.values()) {
       if (publishedNodeIds.contains(location.parentSwarmId)) {
         collectedLocations.add(location);
         publishedNodeIds.add(location.id);
       };
     };
-
-    // Collect law tokens whose parentLocationId is in the set
     for (lt in lawTokenMap.values()) {
       if (publishedNodeIds.contains(lt.parentLocationId)) {
         collectedLawTokens.add(lt);
         publishedNodeIds.add(lt.id);
       };
     };
-
-    // Collect interpretation tokens whose parentLawTokenId is in the set
     for (it in interpretationTokenMap.values()) {
       if (publishedNodeIds.contains(it.parentLawTokenId)) {
         collectedInterpTokens.add(it);
@@ -6083,7 +6588,6 @@ actor {
       };
     };
 
-    // Filter sourceEdges: only keep edges where both source and target are in the set
     let collectedEdges = List.empty<GraphEdge>();
     for ((sourceId, edgeList) in sourceEdges.entries()) {
       if (publishedNodeIds.contains(sourceId)) {
@@ -6100,31 +6604,214 @@ actor {
       };
     };
 
-    // Build root GraphNodes from matchingCurations
-    let rootNodes = List.empty<GraphNode>();
-    for (curation in matchingCurations.values()) {
-      let childNodes = createSwarmNodes(curation.id);
-      rootNodes.add({
-        id = curation.id;
-        nodeType = "curation";
-        tokenLabel = curation.name;
-        jurisdiction = null;
-        parentId = null;
-        children = childNodes;
-        customAttributes = curation.customAttributes;
-        sources = curation.sources;
-      });
-    };
-
     ?{
       curations = matchingCurations.toArray();
       swarms = collectedSwarms.toArray();
       locations = collectedLocations.toArray();
       lawTokens = collectedLawTokens.toArray();
       interpretationTokens = collectedInterpTokens.toArray();
-      rootNodes = rootNodes.toArray();
+      rootNodes = [];
       edges = collectedEdges.toArray();
       sources = [];
+    };
+  };
+
+  func graphSliceBudget() : Nat {
+    1_600_000;
+  };
+
+  func graphSlicePageStarts(data : GraphData, budget : Nat) : [Nat] {
+    let starts = List.empty<Nat>();
+    starts.add(0);
+    var index : Nat = 0;
+    var cost : Nat = 0;
+
+    for (c in data.curations.vals()) {
+      let itemCost = graphCurationCost(c);
+      if (cost > 0 and cost + itemCost > budget) {
+        starts.add(index);
+        cost := 0;
+      };
+      cost += itemCost;
+      index += 1;
+    };
+    for (sw in data.swarms.vals()) {
+      let itemCost = graphSwarmCost(sw);
+      if (cost > 0 and cost + itemCost > budget) {
+        starts.add(index);
+        cost := 0;
+      };
+      cost += itemCost;
+      index += 1;
+    };
+    for (loc in data.locations.vals()) {
+      let itemCost = graphLocationCost(loc);
+      if (cost > 0 and cost + itemCost > budget) {
+        starts.add(index);
+        cost := 0;
+      };
+      cost += itemCost;
+      index += 1;
+    };
+    for (lt in data.lawTokens.vals()) {
+      let itemCost = graphLawTokenCost(lt);
+      if (cost > 0 and cost + itemCost > budget) {
+        starts.add(index);
+        cost := 0;
+      };
+      cost += itemCost;
+      index += 1;
+    };
+    for (it in data.interpretationTokens.vals()) {
+      let itemCost = graphInterpTokenCost(it);
+      if (cost > 0 and cost + itemCost > budget) {
+        starts.add(index);
+        cost := 0;
+      };
+      cost += itemCost;
+      index += 1;
+    };
+    for (edge in data.edges.vals()) {
+      let itemCost = graphEdgeCost(edge);
+      if (cost > 0 and cost + itemCost > budget) {
+        starts.add(index);
+        cost := 0;
+      };
+      cost += itemCost;
+      index += 1;
+    };
+
+    starts.toArray();
+  };
+
+  public query func getPublishedSourceGraph(publishedId : Text) : async ?GraphData {
+    collectPublishedGraphData(publishedId)
+  };
+
+  public query func getPublishedGraphPageStarts(publishedId : Text) : async ?[Nat] {
+    switch (collectPublishedGraphData(publishedId)) {
+      case (null) { null };
+      case (?data) { ?graphSlicePageStarts(data, graphSliceBudget()) };
+    };
+  };
+
+  public query func getPublishedGraphSlice(publishedId : Text, cursor : Nat) : async ?PublishedGraphSlice {
+    switch (collectPublishedGraphData(publishedId)) {
+      case (null) { null };
+      case (?data) {
+        let sliceBudget = graphSliceBudget();
+        let curations = List.empty<Curation>();
+        let swarms = List.empty<Swarm>();
+        let locations = List.empty<Location>();
+        let lawTokens = List.empty<LawToken>();
+        let interpTokens = List.empty<InterpretationToken>();
+        let edges = List.empty<GraphEdge>();
+        var index : Nat = 0;
+        var cost : Nat = 0;
+        var done = false;
+        var nextCursor : ?Nat = null;
+
+        for (c in data.curations.vals()) {
+          if (not done) {
+            if (index >= cursor) {
+              let itemCost = graphCurationCost(c);
+              if (cost > 0 and cost + itemCost > sliceBudget) {
+                nextCursor := ?index;
+                done := true;
+              } else {
+                curations.add(c);
+                cost += itemCost;
+              };
+            };
+            if (not done) { index += 1 };
+          };
+        };
+        for (sw in data.swarms.vals()) {
+          if (not done) {
+            if (index >= cursor) {
+              let itemCost = graphSwarmCost(sw);
+              if (cost > 0 and cost + itemCost > sliceBudget) {
+                nextCursor := ?index;
+                done := true;
+              } else {
+                swarms.add(sw);
+                cost += itemCost;
+              };
+            };
+            if (not done) { index += 1 };
+          };
+        };
+        for (loc in data.locations.vals()) {
+          if (not done) {
+            if (index >= cursor) {
+              let itemCost = graphLocationCost(loc);
+              if (cost > 0 and cost + itemCost > sliceBudget) {
+                nextCursor := ?index;
+                done := true;
+              } else {
+                locations.add(loc);
+                cost += itemCost;
+              };
+            };
+            if (not done) { index += 1 };
+          };
+        };
+        for (lt in data.lawTokens.vals()) {
+          if (not done) {
+            if (index >= cursor) {
+              let itemCost = graphLawTokenCost(lt);
+              if (cost > 0 and cost + itemCost > sliceBudget) {
+                nextCursor := ?index;
+                done := true;
+              } else {
+                lawTokens.add(lt);
+                cost += itemCost;
+              };
+            };
+            if (not done) { index += 1 };
+          };
+        };
+        for (it in data.interpretationTokens.vals()) {
+          if (not done) {
+            if (index >= cursor) {
+              let itemCost = graphInterpTokenCost(it);
+              if (cost > 0 and cost + itemCost > sliceBudget) {
+                nextCursor := ?index;
+                done := true;
+              } else {
+                interpTokens.add(it);
+                cost += itemCost;
+              };
+            };
+            if (not done) { index += 1 };
+          };
+        };
+        for (edge in data.edges.vals()) {
+          if (not done) {
+            if (index >= cursor) {
+              let itemCost = graphEdgeCost(edge);
+              if (cost > 0 and cost + itemCost > sliceBudget) {
+                nextCursor := ?index;
+                done := true;
+              } else {
+                edges.add(edge);
+                cost += itemCost;
+              };
+            };
+            if (not done) { index += 1 };
+          };
+        };
+
+        ?{
+          curations = curations.toArray();
+          swarms = swarms.toArray();
+          locations = locations.toArray();
+          lawTokens = lawTokens.toArray();
+          interpretationTokens = interpTokens.toArray();
+          edges = edges.toArray();
+          nextCursor;
+        };
+      };
     };
   };
 
@@ -6773,91 +7460,10 @@ actor {
     ]);
   };
 
-  // ── HTTP API: graph data lookup (mirrors getPublishedSourceGraph logic) ──────
+  // ── HTTP API: graph data lookup ──────────────────────────────────────────────
 
   func lookupPublishedGraph(publishedId : Text) : ?GraphData {
-    let matchingCurations = List.empty<Curation>();
-    for ((cid, curation) in curationMap.entries()) {
-      switch (curationToPublishedGraphId.get(cid)) {
-        case (?pid) { if (pid == publishedId) { matchingCurations.add(curation) } };
-        case (null) {};
-      };
-    };
-    if (matchingCurations.isEmpty()) { return null };
-
-    let publishedNodeIds = Set.empty<NodeId>();
-    let collectedSwarms = List.empty<Swarm>();
-    let collectedLocations = List.empty<Location>();
-    let collectedLawTokens = List.empty<LawToken>();
-    let collectedInterpTokens = List.empty<InterpretationToken>();
-
-    for (c in matchingCurations.values()) { publishedNodeIds.add(c.id) };
-
-    for (swarm in swarmMap.values()) {
-      if (publishedNodeIds.contains(swarm.parentCurationId)) {
-        collectedSwarms.add(swarm);
-        publishedNodeIds.add(swarm.id);
-      };
-    };
-    for (location in locationMap.values()) {
-      if (publishedNodeIds.contains(location.parentSwarmId)) {
-        collectedLocations.add(location);
-        publishedNodeIds.add(location.id);
-      };
-    };
-    for (lt in lawTokenMap.values()) {
-      if (publishedNodeIds.contains(lt.parentLocationId)) {
-        collectedLawTokens.add(lt);
-        publishedNodeIds.add(lt.id);
-      };
-    };
-    for (it in interpretationTokenMap.values()) {
-      if (publishedNodeIds.contains(it.parentLawTokenId)) {
-        collectedInterpTokens.add(it);
-        publishedNodeIds.add(it.id);
-      };
-    };
-
-    let collectedEdges = List.empty<GraphEdge>();
-    for ((sourceId, edgeList) in sourceEdges.entries()) {
-      if (publishedNodeIds.contains(sourceId)) {
-        for (edge in edgeList.values()) {
-          if (publishedNodeIds.contains(edge.target)) {
-            collectedEdges.add({
-              source = edge.source;
-              target = edge.target;
-              edgeLabel = aggregateWeightedLabels(edge.weightedLabels);
-              directionality = edge.directionality;
-            });
-          };
-        };
-      };
-    };
-
-    let rootNodes = List.empty<GraphNode>();
-    for (curation in matchingCurations.values()) {
-      rootNodes.add({
-        id = curation.id;
-        nodeType = "curation";
-        tokenLabel = curation.name;
-        jurisdiction = null;
-        parentId = null;
-        children = createSwarmNodes(curation.id);
-        customAttributes = curation.customAttributes;
-        sources = curation.sources;
-      });
-    };
-
-    ?{
-      curations = matchingCurations.toArray();
-      swarms = collectedSwarms.toArray();
-      locations = collectedLocations.toArray();
-      lawTokens = collectedLawTokens.toArray();
-      interpretationTokens = collectedInterpTokens.toArray();
-      rootNodes = rootNodes.toArray();
-      edges = collectedEdges.toArray();
-      sources = [];
-    };
+    collectPublishedGraphData(publishedId)
   };
 
   // ── HTTP API: endpoint handlers ──────────────────────────────────────────────
