@@ -220,7 +220,6 @@ interface GraphDetailProps {
   graphs: PublishedSourceGraphMeta[];
   onBack: () => void;
   filterStatesRef: React.MutableRefObject<Map<string, FilterState>>;
-  autoFitOnOpen?: boolean;
 }
 
 function GraphDetail({
@@ -228,7 +227,6 @@ function GraphDetail({
   graphs,
   onBack,
   filterStatesRef,
-  autoFitOnOpen = false,
 }: GraphDetailProps) {
   const { data: graphData, isLoading } = usePublishedGraphData(selectedId);
   const meta = graphs.find((g) => g.id === selectedId);
@@ -236,6 +234,11 @@ function GraphDetail({
   const [selectedNode, setSelectedNode] = useState<SourceNode | null>(null);
   const [ontologyTurtle, setOntologyTurtle] = useState<string | null>(null);
   const [copiedOntology, setCopiedOntology] = useState(false);
+  const [diagramVisibleCount, setDiagramVisibleCount] = useState<number | null>(
+    null,
+  );
+  const [hasExpandedNodes, setHasExpandedNodes] = useState(false);
+  const [resetToken, setResetToken] = useState(0);
 
   const handleOntology = () => {
     if (!convertedGraph) return;
@@ -276,6 +279,14 @@ function GraphDetail({
 
   const currentGraph =
     stableIdRef.current === selectedId ? stableGraphRef.current : null;
+
+  const searchOptions = useMemo(
+    () =>
+      currentGraph
+        ? Array.from(new Set(currentGraph.nodes.map((n) => n.name)))
+        : [],
+    [currentGraph],
+  );
 
   // ---------------------------------------------------------------------------
   // Filter state — per-graph persistence
@@ -358,7 +369,14 @@ function GraphDetail({
               visibleNodeTypes={filterState.visibleNodeTypes}
               attributeFilterText={filterState.attributeFilterText}
               onFitToVisible={handleFitRegister}
-              autoFitOnLoad={autoFitOnOpen}
+              onClearSearch={() =>
+                setFilterState((prev) =>
+                  prev.searchText ? { ...prev, searchText: "" } : prev,
+                )
+              }
+              onVisibleNodeCountChange={setDiagramVisibleCount}
+              onExpandedStateChange={setHasExpandedNodes}
+              resetToken={resetToken}
             />
           </div>
           <FilterPanel
@@ -366,6 +384,7 @@ function GraphDetail({
             onSearchChange={(text) =>
               setFilterState((prev) => ({ ...prev, searchText: text }))
             }
+            searchOptions={searchOptions}
             visibleNodeTypes={filterState.visibleNodeTypes}
             onNodeTypesChange={(types) =>
               setFilterState((prev) => ({ ...prev, visibleNodeTypes: types }))
@@ -378,8 +397,12 @@ function GraphDetail({
               }))
             }
             totalNodes={currentGraph.nodes.length}
-            visibleNodes={visibleNodeCount}
-            onReset={() => setFilterState(defaultFilterState())}
+            visibleNodes={diagramVisibleCount ?? visibleNodeCount}
+            hasExpandedNodes={hasExpandedNodes}
+            onReset={() => {
+              setFilterState(defaultFilterState());
+              setResetToken((t) => t + 1);
+            }}
             onFitToVisible={handleFitToVisible}
             isCollapsed={filterState.isCollapsed}
             onToggleCollapsed={() =>
@@ -435,8 +458,6 @@ export default function PublicGraphView({
   const [selectedGraphId, setSelectedGraphId] = useState<string | null>(null);
   const [savingGraphId, setSavingGraphId] = useState<string | null>(null);
   const [searchSelectKey, setSearchSelectKey] = useState(0);
-  // Only fuzzy-finder selections auto-frame the diagram on open
-  const [autoFitOnOpen, setAutoFitOnOpen] = useState(false);
 
   // Per-graph filter state persistence — survives navigation between graphs
   const filterStatesRef = useRef<Map<string, FilterState>>(new Map());
@@ -461,13 +482,11 @@ export default function PublicGraphView({
       searchText,
     });
 
-    setAutoFitOnOpen(true);
     setSelectedGraphId(item.graphId);
     setSearchSelectKey((k) => k + 1);
   };
 
   const handleViewGraph = (id: string) => {
-    setAutoFitOnOpen(false);
     setSelectedGraphId(id);
   };
 
@@ -512,7 +531,6 @@ export default function PublicGraphView({
         graphs={graphs}
         onBack={() => setSelectedGraphId(null)}
         filterStatesRef={filterStatesRef}
-        autoFitOnOpen={autoFitOnOpen}
       />
     );
   }

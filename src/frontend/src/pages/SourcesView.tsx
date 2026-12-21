@@ -68,6 +68,11 @@ export default function SourcesView() {
   const [commitSuccessId, setCommitSuccessId] = useState<string | null>(null);
   const [ontologyTurtle, setOntologyTurtle] = useState<string | null>(null);
   const [copiedOntology, setCopiedOntology] = useState(false);
+  const [diagramVisibleCount, setDiagramVisibleCount] = useState<number | null>(
+    null,
+  );
+  const [hasExpandedNodes, setHasExpandedNodes] = useState(false);
+  const [resetToken, setResetToken] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // ---------------------------------------------------------------------------
@@ -129,6 +134,14 @@ export default function SourcesView() {
     [graphs, activeGraphId],
   );
 
+  const searchOptions = useMemo(
+    () =>
+      activeGraph
+        ? Array.from(new Set(activeGraph.nodes.map((n) => n.name)))
+        : [],
+    [activeGraph],
+  );
+
   // Auto-dismiss import error after 5 seconds
   useEffect(() => {
     if (!error) return;
@@ -163,24 +176,20 @@ export default function SourcesView() {
         graph.name = `${graph.name} (${Date.now()})`;
       }
 
-      saveGraph(graph);
-      setActiveGraph(graph.id);
+      await saveGraph(graph);
+      await setActiveGraph(graph.id);
       setView("graph");
     } catch (err) {
       const msg =
-        err instanceof DOMException && err.name === "QuotaExceededError"
-          ? "Storage full. Delete an existing graph to free up space."
-          : err instanceof Error
-            ? err.message
-            : "Failed to import ZIP file.";
+        err instanceof Error ? err.message : "Failed to import ZIP file.";
       setError(msg);
     } finally {
       setImporting(false);
     }
   };
 
-  const handleView = (graph: SourceGraph) => {
-    setActiveGraph(graph.id);
+  const handleView = async (graph: SourceGraph) => {
+    await setActiveGraph(graph.id);
     setView("graph");
   };
 
@@ -188,13 +197,13 @@ export default function SourcesView() {
     setConfirmDeleteId(id);
   };
 
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     if (!confirmDeleteId) return;
     if (confirmDeleteId === activeGraphId) {
-      setActiveGraph(null);
+      await setActiveGraph(null);
       setView("list");
     }
-    deleteGraph(confirmDeleteId);
+    await deleteGraph(confirmDeleteId);
     setConfirmDeleteId(null);
   };
 
@@ -329,6 +338,14 @@ export default function SourcesView() {
               searchText={filterState.searchText}
               visibleNodeTypes={filterState.visibleNodeTypes}
               onFitToVisible={handleFitRegister}
+              onClearSearch={() =>
+                setFilterState((prev) =>
+                  prev.searchText ? { ...prev, searchText: "" } : prev,
+                )
+              }
+              onVisibleNodeCountChange={setDiagramVisibleCount}
+              onExpandedStateChange={setHasExpandedNodes}
+              resetToken={resetToken}
             />
           </div>
           <FilterPanel
@@ -336,6 +353,7 @@ export default function SourcesView() {
             onSearchChange={(text) =>
               setFilterState((prev) => ({ ...prev, searchText: text }))
             }
+            searchOptions={searchOptions}
             visibleNodeTypes={filterState.visibleNodeTypes}
             onNodeTypesChange={(types) =>
               setFilterState((prev) => ({ ...prev, visibleNodeTypes: types }))
@@ -348,8 +366,12 @@ export default function SourcesView() {
               }))
             }
             totalNodes={activeGraph.nodes.length}
-            visibleNodes={visibleNodeCount}
-            onReset={() => setFilterState(defaultFilterState())}
+            visibleNodes={diagramVisibleCount ?? visibleNodeCount}
+            hasExpandedNodes={hasExpandedNodes}
+            onReset={() => {
+              setFilterState(defaultFilterState());
+              setResetToken((t) => t + 1);
+            }}
             onFitToVisible={handleFitToVisible}
             isCollapsed={filterState.isCollapsed}
             onToggleCollapsed={() =>

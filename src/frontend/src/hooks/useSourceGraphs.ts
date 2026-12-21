@@ -4,41 +4,96 @@ import type {
   SourceGraphsStore,
   SourceNode,
 } from "../types/sourceGraph";
+import {
+  getActiveSourceGraphId,
+  getAllSourceGraphs,
+  putSourceGraph,
+  removeSourceGraph,
+  setActiveSourceGraphId,
+} from "../utils/hyvmindStorage";
 
-const STORAGE_KEY = "source_graphs";
+const LEGACY_STORAGE_KEY = "source_graphs";
 
-function loadFromStorage(): SourceGraphsStore {
+function readLegacyStore(): SourceGraphsStore {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return { graphs: [], activeGraphId: null };
     const parsed = JSON.parse(raw) as SourceGraphsStore;
-    return parsed;
+    return {
+      graphs: Array.isArray(parsed?.graphs) ? parsed.graphs : [],
+      activeGraphId: parsed?.activeGraphId ?? null,
+    };
   } catch {
     return { graphs: [], activeGraphId: null };
   }
 }
 
-function saveToStorage(store: SourceGraphsStore): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
-  } catch (e) {
-    if (e instanceof DOMException && e.name === "QuotaExceededError") {
-      throw new Error(
-        "localStorage is full. Please delete some graphs before importing new ones.",
-      );
-    }
-    throw e;
-  }
-}
-
 // ---------------------------------------------------------------------------
-// Singleton store — shared across all hook instances in the same tab
+// Singleton store — shared across all hook instances in the same tab.
+// Seeded synchronously from legacy localStorage for instant first paint, then
+// hydrated from IndexedDB (the authoritative store) asynchronously.
 // ---------------------------------------------------------------------------
 
-let globalStore: SourceGraphsStore = loadFromStorage();
+let globalStore: SourceGraphsStore = readLegacyStore();
 const listeners = new Set<() => void>();
 function notify() {
   for (const fn of listeners) fn();
+}
+
+let hydratePromise: Promise<void> | null = null;
+
+async function hydrateStore(): Promise<void> {
+  try {
+    const idbGraphs = await getAllSourceGraphs();
+    let activeId = await getActiveSourceGraphId();
+    const legacy = readLegacyStore();
+    const graphsById = new Map(idbGraphs.map((g) => [g.id, g]));
+
+    // One-time migration of legacy localStorage graphs into IndexedDB.
+    for (const graph of legacy.graphs) {
+      if (!graphsById.has(graph.id)) {
+        await putSourceGraph(graph);
+        graphsById.set(graph.id, graph);
+      }
+    }
+    if (activeId === null && legacy.activeGraphId) {
+      activeId = legacy.activeGraphId;
+      await setActiveSourceGraphId(activeId);
+    }
+    if (localStorage.getItem(LEGACY_STORAGE_KEY) !== null) {
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+    }
+
+    const graphs = Array.from(graphsById.values());
+    if (graphs.length > 0 || activeId !== null) {
+      globalStore = {
+        graphs,
+        activeGraphId: activeId ?? globalStore.activeGraphId,
+      };
+      notify();
+    }
+  } catch (e) {
+    console.warn(
+      "[sourceGraphs] IndexedDB unavailable; using in-memory state only.",
+      e,
+    );
+  }
+}
+
+function ensureHydrated(): Promise<void> {
+  if (!hydratePromise) hydratePromise = hydrateStore();
+  return hydratePromise;
+}
+
+// Start hydration immediately on module load.
+void ensureHydrated();
+
+export function getSourceGraphsSnapshot(): SourceGraph[] {
+  return globalStore.graphs;
+}
+
+export function getActiveSourceGraphIdSnapshot(): string | null {
+  return globalStore.activeGraphId;
 }
 
 export default function useSourceGraphs() {
@@ -53,7 +108,8 @@ export default function useSourceGraphs() {
     };
   }, []);
 
-  const saveGraph = useCallback((graph: SourceGraph) => {
+  const saveGraph = useCallback(async (graph: SourceGraph) => {
+    await ensureHydrated();
     const existingIndex = globalStore.graphs.findIndex(
       (g) => g.id === graph.id,
     );
@@ -61,61 +117,72 @@ export default function useSourceGraphs() {
       existingIndex >= 0
         ? globalStore.graphs.map((g, i) => (i === existingIndex ? graph : g))
         : [...globalStore.graphs, graph];
+    try {
+      await putSourceGraph(graph);
+    } catch (e) {
+      throw new Error(
+        `Failed to save graph to browser storage: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      );
+    }
     globalStore = {
       graphs: newGraphs,
       activeGraphId: globalStore.activeGraphId,
     };
-    saveToStorage(globalStore);
     notify();
   }, []);
 
-  const deleteGraph = useCallback((id: string) => {
+  const deleteGraph = useCallback(async (id: string) => {
+    await ensureHydrated();
+    await removeSourceGraph(id);
     globalStore = {
       graphs: globalStore.graphs.filter((g) => g.id !== id),
       activeGraphId:
         globalStore.activeGraphId === id ? null : globalStore.activeGraphId,
     };
-    saveToStorage(globalStore);
     notify();
   }, []);
 
-  const setActiveGraph = useCallback((id: string | null) => {
+  const setActiveGraph = useCallback(async (id: string | null) => {
+    await ensureHydrated();
+    await setActiveSourceGraphId(id);
     globalStore = { ...globalStore, activeGraphId: id };
-    saveToStorage(globalStore);
     notify();
   }, []);
 
   const updateNode = useCallback(
-    (
+    async (
       graphId: string,
       nodeName: string,
       updates: Partial<SourceNode>,
       nodeId?: string,
     ) => {
-      globalStore = {
-        ...globalStore,
-        graphs: globalStore.graphs.map((g) =>
-          g.id !== graphId
-            ? g
-            : {
-                ...g,
-                nodes: g.nodes.map((n) =>
-                  (nodeId && n.id === nodeId) || n.name === nodeName
-                    ? { ...n, ...updates }
-                    : n,
-                ),
-              },
-        ),
-      };
-      saveToStorage(globalStore);
+      await ensureHydrated();
+      let updatedGraph: SourceGraph | null = null;
+      const graphs = globalStore.graphs.map((g) => {
+        if (g.id !== graphId) return g;
+        updatedGraph = {
+          ...g,
+          nodes: g.nodes.map((n) =>
+            (nodeId && n.id === nodeId) || n.name === nodeName
+              ? { ...n, ...updates }
+              : n,
+          ),
+        };
+        return updatedGraph;
+      });
+      if (updatedGraph) {
+        await putSourceGraph(updatedGraph);
+      }
+      globalStore = { ...globalStore, graphs };
       notify();
     },
     [],
   );
 
   const loadGraphs = useCallback((): SourceGraph[] => {
-    globalStore = loadFromStorage();
-    notify();
+    void ensureHydrated();
     return globalStore.graphs;
   }, []);
 

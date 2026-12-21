@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   EditorAction,
   EditorNode,
@@ -6,12 +6,20 @@ import type {
   EditorViewMode,
 } from "../types/markdownEditor";
 import {
+  mergeRootSubtree,
+  replaceRootSubtree,
+} from "../utils/editorImportMerge";
+import {
   childNodeType,
   nodeIdFor,
   remapNodeId,
   slugify,
 } from "../utils/editorNodeTree";
 import { editorToSourceGraph } from "../utils/editorToSourceGraph";
+import {
+  getEditorSessionSerialized,
+  setEditorSessionSerialized,
+} from "../utils/hyvmindStorage";
 import { sourceGraphToEditor } from "../utils/sourceGraphToEditor";
 import useSourceGraphs from "./useSourceGraphs";
 
@@ -28,6 +36,13 @@ function serializeSession(session: EditorSession): string {
     nodes: Array.from(session.nodes.entries()),
   };
   return JSON.stringify(serializable);
+}
+
+function persistSessionToStorage(session: EditorSession): void {
+  const serialized = serializeSession(session);
+  void setEditorSessionSerialized(serialized).catch((err) => {
+    console.error("[useMarkdownEditor] Failed to persist session:", err);
+  });
 }
 
 function deserializeSession(json: string): EditorSession | null {
@@ -110,6 +125,36 @@ export function useMarkdownEditor() {
     if (savedFile) s.activeFileId = savedFile;
     return s;
   });
+
+  // Hydrate the session from IndexedDB; migrate any legacy localStorage session.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const fromIdb = await getEditorSessionSerialized();
+        if (cancelled) return;
+        if (fromIdb) {
+          const loaded = deserializeSession(fromIdb);
+          if (loaded) setSession(loaded);
+          localStorage.removeItem(SESSION_STORAGE_KEY);
+        } else {
+          const legacy = localStorage.getItem(SESSION_STORAGE_KEY);
+          if (legacy) {
+            await setEditorSessionSerialized(legacy);
+            localStorage.removeItem(SESSION_STORAGE_KEY);
+          }
+        }
+      } catch (err) {
+        console.warn(
+          "[useMarkdownEditor] IndexedDB session load failed; using localStorage fallback.",
+          err,
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Track which graph ids we've already synced to avoid re-importing unchanged data
   const syncedGraphIdsRef = useRef<Set<string>>(new Set());
@@ -201,7 +246,7 @@ export function useMarkdownEditor() {
         redoStack: [],
         lastSavedAt: now,
       };
-      localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
+      persistSessionToStorage(newSession);
       return newSession;
     });
 
@@ -275,7 +320,7 @@ export function useMarkdownEditor() {
           redoStack: [],
           lastSavedAt: now,
         };
-        localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
+        persistSessionToStorage(newSession);
         return newSession;
       });
 
@@ -354,7 +399,7 @@ export function useMarkdownEditor() {
           redoStack: [],
           lastSavedAt: now,
         };
-        localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
+        persistSessionToStorage(newSession);
         return newSession;
       });
     },
@@ -416,7 +461,7 @@ export function useMarkdownEditor() {
         redoStack: [],
         lastSavedAt: now,
       };
-      localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
+      persistSessionToStorage(newSession);
       return newSession;
     });
   }, []);
@@ -475,7 +520,7 @@ export function useMarkdownEditor() {
         redoStack: [],
         lastSavedAt: now,
       };
-      localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
+      persistSessionToStorage(newSession);
       return newSession;
     });
   }, []);
@@ -489,7 +534,7 @@ export function useMarkdownEditor() {
       if (fileId) localStorage.setItem(ACTIVE_FILE_KEY, fileId);
       else localStorage.removeItem(ACTIVE_FILE_KEY);
       const newSession = { ...prev, activeFileId: fileId };
-      localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
+      persistSessionToStorage(newSession);
       return newSession;
     });
   }, []);
@@ -501,7 +546,7 @@ export function useMarkdownEditor() {
   const setViewMode = useCallback((mode: EditorViewMode) => {
     setSession((prev) => {
       const newSession = { ...prev, viewMode: mode };
-      localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
+      persistSessionToStorage(newSession);
       return newSession;
     });
   }, []);
@@ -519,7 +564,7 @@ export function useMarkdownEditor() {
       const nodes = applyInverseAction(action, prev.nodes);
       const rootIds = rebuildRootIds(nodes);
       const newSession = { ...prev, nodes, rootIds, undoStack, redoStack };
-      localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
+      persistSessionToStorage(newSession);
       return newSession;
     });
   }, []);
@@ -533,7 +578,7 @@ export function useMarkdownEditor() {
       const nodes = applyAction(action, prev.nodes);
       const rootIds = rebuildRootIds(nodes);
       const newSession = { ...prev, nodes, rootIds, undoStack, redoStack };
-      localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
+      persistSessionToStorage(newSession);
       return newSession;
     });
   }, []);
@@ -564,13 +609,10 @@ export function useMarkdownEditor() {
           }
           graphName = `${graphName} (${counter})`;
         }
-        saveGraph({ ...sourceGraph, name: graphName });
+        await saveGraph({ ...sourceGraph, name: graphName });
         setSession((prev) => {
           const newSession = { ...prev, lastSavedAt: Date.now() };
-          localStorage.setItem(
-            SESSION_STORAGE_KEY,
-            serializeSession(newSession),
-          );
+          persistSessionToStorage(newSession);
           return newSession;
         });
         return { success: true, graphName };
@@ -601,7 +643,87 @@ export function useMarkdownEditor() {
           nodes: mergedNodes,
           rootIds: [...prev.rootIds, ...newRootIds],
         };
-        localStorage.setItem(SESSION_STORAGE_KEY, serializeSession(newSession));
+        persistSessionToStorage(newSession);
+        return newSession;
+      });
+    },
+    [],
+  );
+
+  // ---------------------------------------------------------------------------
+  // mergeImportedRoot / replaceImportedRoot — resolve release import conflicts
+  // ---------------------------------------------------------------------------
+
+  const mergeImportedRoot = useCallback(
+    (
+      existingRootId: string,
+      importedNodes: Map<string, EditorNode>,
+      importedRootId: string,
+    ) => {
+      setSession((prev) => {
+        if (!prev.nodes.has(existingRootId)) return prev;
+        const now = Date.now();
+        const nodes = mergeRootSubtree(
+          prev.nodes,
+          existingRootId,
+          importedNodes,
+          importedRootId,
+          now,
+        );
+        const activeFileId =
+          prev.activeFileId && nodes.has(prev.activeFileId)
+            ? prev.activeFileId
+            : null;
+        if (activeFileId !== prev.activeFileId) {
+          if (activeFileId) localStorage.setItem(ACTIVE_FILE_KEY, activeFileId);
+          else localStorage.removeItem(ACTIVE_FILE_KEY);
+        }
+        const newSession = {
+          ...prev,
+          nodes,
+          activeFileId,
+          lastSavedAt: now,
+        };
+        persistSessionToStorage(newSession);
+        return newSession;
+      });
+    },
+    [],
+  );
+
+  const replaceImportedRoot = useCallback(
+    (
+      existingRootId: string,
+      importedNodes: Map<string, EditorNode>,
+      importedRootId: string,
+    ) => {
+      setSession((prev) => {
+        if (!prev.nodes.has(existingRootId)) return prev;
+        const now = Date.now();
+        const { nodes, rootIds } = replaceRootSubtree(
+          prev.nodes,
+          prev.rootIds,
+          existingRootId,
+          importedNodes,
+          importedRootId,
+          now,
+        );
+        const activeFileId =
+          prev.activeFileId && nodes.has(prev.activeFileId)
+            ? prev.activeFileId
+            : null;
+        if (activeFileId !== prev.activeFileId) {
+          if (activeFileId) localStorage.setItem(ACTIVE_FILE_KEY, activeFileId);
+          else localStorage.removeItem(ACTIVE_FILE_KEY);
+        }
+        const newSession = {
+          ...prev,
+          nodes,
+          rootIds,
+          activeFileId,
+          lastSavedAt: now,
+        };
+        persistSessionToStorage(newSession);
         return newSession;
       });
     },
@@ -624,6 +746,8 @@ export function useMarkdownEditor() {
     canRedo: session.redoStack.length > 0,
     convertToSourceGraph,
     importRawNodes,
+    mergeImportedRoot,
+    replaceImportedRoot,
   };
 }
 

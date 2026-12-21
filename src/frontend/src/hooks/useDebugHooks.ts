@@ -1,6 +1,10 @@
 import { useEffect } from "react";
 import type { SourceGraph, SourceNode } from "../types/sourceGraph";
 import { sourceGraphToInput } from "./usePublishGraph";
+import {
+  getActiveSourceGraphIdSnapshot,
+  getSourceGraphsSnapshot,
+} from "./useSourceGraphs";
 
 function parentIdFromPath(id: string): string | null {
   const lastAt = id.lastIndexOf("@");
@@ -8,17 +12,12 @@ function parentIdFromPath(id: string): string | null {
 }
 
 function getSourceGraphs(): SourceGraph[] {
-  try {
-    const raw = localStorage.getItem("source_graphs");
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
+  return getSourceGraphsSnapshot();
 }
 
 function getActiveGraph(): SourceGraph | undefined {
   const graphs = getSourceGraphs();
-  const activeId = localStorage.getItem("active_source_graph_id");
+  const activeId = getActiveSourceGraphIdSnapshot();
   if (activeId) return graphs.find((g) => g.id === activeId);
   return graphs[0];
 }

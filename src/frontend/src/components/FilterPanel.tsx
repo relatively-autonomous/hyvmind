@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import Fuse, { type FuseResult } from "fuse.js";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -7,6 +8,8 @@ import { useEffect, useRef } from "react";
 export interface FilterPanelProps {
   searchText: string;
   onSearchChange: (text: string) => void;
+  /** Candidate node names shown in the search dropdown. */
+  searchOptions: string[];
   visibleNodeTypes: Set<string>;
   onNodeTypesChange: (types: Set<string>) => void;
   attributeFilterText: string;
@@ -17,6 +20,8 @@ export interface FilterPanelProps {
   onFitToVisible: () => void;
   isCollapsed: boolean;
   onToggleCollapsed: () => void;
+  /** Whether the graph tree currently has expanded nodes. */
+  hasExpandedNodes?: boolean;
   onOntology?: () => void;
 }
 
@@ -81,12 +86,44 @@ function NodeTypeCheckbox({
 }
 
 // ---------------------------------------------------------------------------
+// Highlighted match label (mirrors GraphFuzzyFinder)
+// ---------------------------------------------------------------------------
+
+function HighlightedName({
+  text,
+  result,
+}: {
+  text: string;
+  result: FuseResult<string>;
+}) {
+  const ranges = result.matches?.[0]?.indices ?? null;
+  if (!ranges || ranges.length === 0) return <>{text}</>;
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  for (const [start, end] of ranges) {
+    if (start > cursor) parts.push(text.slice(cursor, start));
+    parts.push(
+      <span
+        key={start}
+        className="font-bold text-current underline decoration-dotted underline-offset-2"
+      >
+        {text.slice(start, end + 1)}
+      </span>,
+    );
+    cursor = end + 1;
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return <>{parts}</>;
+}
+
+// ---------------------------------------------------------------------------
 // FilterPanel component
 // ---------------------------------------------------------------------------
 
 export default function FilterPanel({
   searchText,
   onSearchChange,
+  searchOptions,
   visibleNodeTypes,
   onNodeTypesChange,
   attributeFilterText,
@@ -97,10 +134,145 @@ export default function FilterPanel({
   onFitToVisible,
   isCollapsed,
   onToggleCollapsed,
+  hasExpandedNodes = false,
   onOntology,
 }: FilterPanelProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const attributeInputRef = useRef<HTMLInputElement>(null);
+
+  // Search dropdown state — the input holds a draft query; the graph filter
+  // (`searchText`) only updates when an option is selected from the dropdown.
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState(searchText);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchResults, setSearchResults] = useState<FuseResult<string>[]>([]);
+  const [selectedSearchIndex, setSelectedSearchIndex] = useState(0);
+  const searchDebounceRef = useRef<number | null>(null);
+
+  const SEARCH_LIMIT = 12;
+  const SEARCH_DEBOUNCE_MS = 120;
+
+  const searchFuse = useMemo(
+    () =>
+      new Fuse(searchOptions, {
+        threshold: 0.4,
+        ignoreLocation: true,
+        includeMatches: true,
+      }),
+    [searchOptions],
+  );
+
+  // Keep the input in sync with external changes (reset, fuzzy-finder select).
+  useEffect(() => {
+    setQuery(searchText);
+    if (searchText === "") {
+      setSearchResults([]);
+      setIsSearchOpen(false);
+    }
+  }, [searchText]);
+
+  // Close dropdown when clicking outside.
+  useEffect(() => {
+    function handleMouseDown(e: MouseEvent) {
+      if (
+        searchBoxRef.current &&
+        !searchBoxRef.current.contains(e.target as Node)
+      ) {
+        if (searchDebounceRef.current !== null) {
+          window.clearTimeout(searchDebounceRef.current);
+        }
+        setIsSearchOpen(false);
+        // Revert only uncommitted draft text; keep an explicitly cleared box.
+        setQuery((prev) => (prev.trim().length > 0 ? searchText : prev));
+      }
+    }
+    document.addEventListener("mousedown", handleMouseDown);
+    return () => document.removeEventListener("mousedown", handleMouseDown);
+  }, [searchText]);
+
+  useEffect(
+    () => () => {
+      if (searchDebounceRef.current !== null) {
+        window.clearTimeout(searchDebounceRef.current);
+      }
+    },
+    [],
+  );
+
+  const runNameSearch = (val: string) => {
+    const trimmed = val.trim();
+    if (trimmed.length === 0) {
+      setSearchResults([]);
+      setIsSearchOpen(false);
+      return;
+    }
+    setSearchResults(searchFuse.search(trimmed).slice(0, SEARCH_LIMIT));
+    setSelectedSearchIndex(0);
+    setIsSearchOpen(true);
+  };
+
+  const handleSearchInputChange = (val: string) => {
+    setQuery(val);
+    if (searchDebounceRef.current !== null) {
+      window.clearTimeout(searchDebounceRef.current);
+    }
+    if (val.trim().length === 0) {
+      setSearchResults([]);
+      setIsSearchOpen(false);
+      return;
+    }
+    searchDebounceRef.current = window.setTimeout(() => {
+      runNameSearch(val);
+    }, SEARCH_DEBOUNCE_MS);
+  };
+
+  const selectSearchOption = (name: string) => {
+    if (searchDebounceRef.current !== null) {
+      window.clearTimeout(searchDebounceRef.current);
+    }
+    setQuery(name);
+    setSearchResults([]);
+    setIsSearchOpen(false);
+    onSearchChange(name);
+  };
+
+  // Clear only the input/dropdown; keep the graph on the current filtered
+  // view (use "reset filters" to remove the filter).
+  const clearSearch = () => {
+    if (searchDebounceRef.current !== null) {
+      window.clearTimeout(searchDebounceRef.current);
+    }
+    setQuery("");
+    setSearchResults([]);
+    setIsSearchOpen(false);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!isSearchOpen || searchResults.length === 0) {
+      if (e.key === "Escape") {
+        setQuery((prev) => (prev.trim().length > 0 ? searchText : prev));
+        setIsSearchOpen(false);
+      }
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSelectedSearchIndex((i) => (i + 1) % searchResults.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSelectedSearchIndex(
+        (i) => (i - 1 + searchResults.length) % searchResults.length,
+      );
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const chosen = searchResults[selectedSearchIndex]?.item;
+      if (chosen) selectSearchOption(chosen);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setIsSearchOpen(false);
+      setQuery((prev) => (prev.trim().length > 0 ? searchText : prev));
+    }
+  };
 
   // Focus search input when panel expands
   useEffect(() => {
@@ -124,6 +296,7 @@ export default function FilterPanel({
     searchText.trim().length > 0 ||
     visibleNodeTypes.size < ALL_NODE_TYPES.length ||
     attributeFilterText.trim().length > 0;
+  const canReset = isFiltered || hasExpandedNodes;
 
   return (
     <div
@@ -152,10 +325,11 @@ export default function FilterPanel({
 
       {/* Expanded panel — slides in/out via width transition */}
       <div
-        className="overflow-hidden transition-all duration-200 ease-in-out"
+        className="transition-all duration-200 ease-in-out"
         style={{
           width: isCollapsed ? 0 : 200,
           opacity: isCollapsed ? 0 : 1,
+          overflow: isCollapsed ? "hidden" : "visible",
         }}
       >
         <div
@@ -167,17 +341,72 @@ export default function FilterPanel({
             <span className="block text-xs uppercase tracking-widest text-muted-foreground mb-1.5">
               search
             </span>
-            <input
-              ref={searchInputRef}
-              id="filter-panel-search"
-              type="text"
-              value={searchText}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="filter by name..."
-              className="w-full bg-transparent border border-dashed border-input text-xs text-foreground placeholder:text-muted-foreground/50 px-2 py-1 outline-none focus:border-foreground transition-colors"
-              data-ocid="filter_panel.search_input"
-              aria-label="Filter nodes by name"
-            />
+            <div ref={searchBoxRef} className="relative">
+              <div className="relative">
+                <input
+                  ref={searchInputRef}
+                  id="filter-panel-search"
+                  type="text"
+                  value={query}
+                  onChange={(e) => handleSearchInputChange(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  onFocus={() => {
+                    if (query.trim().length > 0) runNameSearch(query);
+                  }}
+                  placeholder="filter by name..."
+                  className="w-full bg-transparent border border-dashed border-input text-xs text-foreground placeholder:text-muted-foreground/50 px-2 py-1 pr-6 outline-none focus:border-foreground transition-colors"
+                  data-ocid="filter_panel.search_input"
+                  aria-label="Filter nodes by name"
+                  aria-autocomplete="list"
+                />
+                {query.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearSearch}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                    aria-label="Clear search"
+                    data-ocid="filter_panel.search_clear_button"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+
+              {/* Dropdown */}
+              {isSearchOpen && query.trim().length > 0 && (
+                <div
+                  className="absolute right-0 top-full z-50 mt-0.5 w-[260px] border border-border bg-background shadow-md overflow-hidden max-h-72 overflow-y-auto"
+                  data-ocid="filter_panel.search_dropdown"
+                >
+                  {searchResults.length > 0 ? (
+                    searchResults.map((r, idx) => (
+                      <button
+                        key={r.item}
+                        type="button"
+                        tabIndex={-1}
+                        className={`w-full text-left px-3 py-1.5 font-mono text-xs truncate transition-colors ${
+                          idx === selectedSearchIndex
+                            ? "bg-accent text-accent-foreground"
+                            : "hover:bg-muted/40"
+                        }`}
+                        onClick={() => selectSearchOption(r.item)}
+                        onMouseEnter={() => setSelectedSearchIndex(idx)}
+                        data-ocid={`filter_panel.search_result.${idx + 1}`}
+                      >
+                        <HighlightedName text={r.item} result={r} />
+                      </button>
+                    ))
+                  ) : (
+                    <div
+                      className="px-3 py-2 font-mono text-xs text-muted-foreground"
+                      data-ocid="filter_panel.search_empty_state"
+                    >
+                      No nodes for "{query}"
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Attribute filter */}
@@ -249,8 +478,8 @@ export default function FilterPanel({
             <button
               type="button"
               onClick={onReset}
-              disabled={!isFiltered}
-              className="w-full text-xs border border-dashed border-border px-2 py-1 text-muted-foreground hover:text-accent-foreground hover:border-foreground hover:bg-accent transition-colors text-left disabled:opacity-30 disabled:cursor-not-allowed"
+              disabled={!canReset}
+              className="w-full text-xs border border-dashed border-border px-2 py-1 text-foreground hover:text-accent-foreground hover:border-foreground hover:bg-accent transition-colors text-left disabled:text-muted-foreground disabled:opacity-30 disabled:cursor-not-allowed"
               data-ocid="filter_panel.reset_button"
               aria-label="Reset all filters"
             >

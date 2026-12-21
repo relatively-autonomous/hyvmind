@@ -1,3 +1,7 @@
+import {
+  CheckAvailableDialog,
+  type ReleaseCheckOption,
+} from "@/components/markdown-editor/CheckAvailableDialog";
 import { DeleteConfirmDialog } from "@/components/markdown-editor/DeleteConfirmDialog";
 import {
   FileTree,
@@ -5,10 +9,22 @@ import {
 } from "@/components/markdown-editor/FileTree";
 import { FrontmatterEditor } from "@/components/markdown-editor/FrontmatterEditor";
 import { GettingStarted } from "@/components/markdown-editor/GettingStarted";
+import {
+  ImportConflictDialog,
+  type ImportConflictInfo,
+} from "@/components/markdown-editor/ImportConflictDialog";
 import { MarkdownEditor } from "@/components/markdown-editor/MarkdownEditor";
 import { MarkdownPreview } from "@/components/markdown-editor/MarkdownPreview";
+import { RELEASE_REPOS } from "@/config/releaseRepos";
 import { useMarkdownEditor } from "@/hooks/useMarkdownEditor";
 import type { EditorNode } from "@/types/markdownEditor";
+import { collectSubtreeNodes } from "@/utils/editorImportMerge";
+import { parseEditorZip } from "@/utils/editorZipImport";
+import {
+  type LatestRelease,
+  downloadReleaseZip,
+  fetchLatestRelease,
+} from "@/utils/githubReleases";
 import { useActor } from "@caffeineai/core-infrastructure";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -239,6 +255,36 @@ function editorNodeToObsidianFolder(
 }
 
 // ---------------------------------------------------------------------------
+// Release import types
+// ---------------------------------------------------------------------------
+
+interface ImportedRoot {
+  repo: string;
+  releaseLabel: string;
+  rootName: string;
+  rootId: string;
+  nodes: Map<string, EditorNode>;
+}
+
+interface PendingConflict extends ImportConflictInfo {
+  root: ImportedRoot;
+  existingRootId: string;
+}
+
+function findRootIdByName(
+  rootIds: string[],
+  nodes: Map<string, EditorNode>,
+  name: string,
+): string | undefined {
+  const key = name.trim().toLowerCase();
+  for (const id of rootIds) {
+    const node = nodes.get(id);
+    if (node && node.name.trim().toLowerCase() === key) return id;
+  }
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------
 // EditorView
 // ---------------------------------------------------------------------------
 
@@ -254,6 +300,8 @@ export default function EditorView() {
     setViewMode,
     convertToSourceGraph,
     importRawNodes,
+    mergeImportedRoot,
+    replaceImportedRoot,
     undo,
     redo,
     canUndo,
@@ -290,6 +338,24 @@ export default function EditorView() {
 
   // File input
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Check available (GitHub release import)
+  const [releaseDialogOpen, setReleaseDialogOpen] = useState(false);
+  const [releaseOptions, setReleaseOptions] = useState<ReleaseCheckOption[]>(
+    [],
+  );
+  const [selectedReleaseRepos, setSelectedReleaseRepos] = useState<Set<string>>(
+    new Set(),
+  );
+  const [releaseProgress, setReleaseProgress] = useState<{
+    percent: number;
+  } | null>(null);
+  const [conflictQueue, setConflictQueue] = useState<PendingConflict[]>([]);
+  const releaseCheckRequestRef = useRef(0);
+  const importSummaryRef = useRef<string[]>([]);
+  const importErrorsRef = useRef<string[]>([]);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   // Persist expanded folders
   useEffect(() => {
@@ -706,114 +772,243 @@ export default function EditorView() {
       if (!file) return;
       e.target.value = "";
       try {
-        const { default: JSZip } = await import("jszip");
-        const zip = await JSZip.loadAsync(file);
-        const entries = Object.keys(zip.files);
-
-        const newNodes = new Map<string, EditorNode>();
-        const idMap = new Map<string, string>(); // normalized path -> nodeId
-        const topLevelFolderIds: string[] = [];
-
-        const sortedEntries = [...entries].sort();
-
-        for (const entryPath of sortedEntries) {
-          const zipEntry = zip.files[entryPath];
-          if (!entryPath || entryPath === "/") continue;
-          const normalizedPath = entryPath.replace(/\/$/, "");
-          if (!normalizedPath) continue;
-          const parts = normalizedPath.split("/");
-          const name = parts[parts.length - 1];
-          if (!name) continue;
-
-          const parentPath = parts.slice(0, -1).join("/");
-          const isDirectory = zipEntry.dir || entryPath.endsWith("/");
-          const nodeId = `import-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-
-          let content: string | undefined;
-          let frontmatterData: Record<string, unknown> = {};
-          if (!isDirectory && name.endsWith(".md")) {
-            try {
-              const rawContent = await zipEntry.async("string");
-              frontmatterData = parseFrontmatter(rawContent);
-              content = stripFrontmatter(rawContent);
-            } catch {
-              content = "";
-            }
-          }
-
-          // Depth-based nodeType inference
-          const depth = parts.length - 1;
-          let nodeType: EditorNode["nodeType"];
-          if (!isDirectory && name.endsWith(".md")) {
-            nodeType = "interpEntity";
-          } else if (isDirectory) {
-            switch (depth) {
-              case 0:
-                nodeType = "curation";
-                break;
-              case 1:
-                nodeType = "swarm";
-                break;
-              case 2:
-                nodeType = "location";
-                break;
-              case 3:
-                nodeType = "lawEntity";
-                break;
-              default:
-                nodeType = "lawEntity"; // fallback
-            }
-          } else {
-            nodeType = "interpEntity";
-          }
-
-          const parentId =
-            parentPath === "" ? null : (idMap.get(parentPath) ?? null);
-
-          const node: EditorNode = {
-            id: nodeId,
-            name,
-            type: isDirectory ? "folder" : "file",
-            parentId,
-            nodeType,
-            content,
-            frontmatter: frontmatterData,
-            inheritedAttributes: {},
-            inheritedSources: [],
-            children: [],
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          };
-
-          newNodes.set(nodeId, node);
-          idMap.set(normalizedPath, nodeId);
-
-          if (parentId !== null) {
-            const parent = newNodes.get(parentId);
-            if (parent) {
-              parent.children.push(nodeId);
-            }
-          }
-
-          if (depth === 0 && isDirectory) {
-            topLevelFolderIds.push(nodeId);
-          }
-        }
-
-        // Use top-level folder IDs as roots; fall back to any root-level entries
-        const rootIds =
-          topLevelFolderIds.length > 0
-            ? topLevelFolderIds
-            : [...newNodes.keys()].filter(
-                (id) => newNodes.get(id)?.parentId === null,
-              );
-
-        importRawNodes(newNodes, rootIds);
+        const { nodes, rootIds } = await parseEditorZip(file);
+        importRawNodes(nodes, rootIds);
       } catch (err) {
         console.error("[EditorView] ZIP import failed:", err);
+        toast.error(
+          `Import failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     },
     [importRawNodes],
+  );
+
+  const finishReleaseImport = useCallback(() => {
+    setReleaseProgress(null);
+    setConflictQueue([]);
+    const errors = importErrorsRef.current;
+    const summary = importSummaryRef.current;
+    importErrorsRef.current = [];
+    importSummaryRef.current = [];
+    if (errors.length > 0) toast.error(errors.join("\n"));
+    if (summary.length > 0) toast.success(summary.join(" · "));
+  }, []);
+
+  const handleOpenCheckAvailable = useCallback(() => {
+    if (releaseProgress) return;
+    const requestId = ++releaseCheckRequestRef.current;
+    const initial: ReleaseCheckOption[] = RELEASE_REPOS.map((repo) => ({
+      repo,
+      status: "loading",
+    }));
+    setReleaseOptions(initial);
+    setSelectedReleaseRepos(new Set());
+    setReleaseDialogOpen(true);
+
+    void (async () => {
+      const results = await Promise.all(
+        RELEASE_REPOS.map(async (repo): Promise<ReleaseCheckOption> => {
+          try {
+            const release = await fetchLatestRelease(repo);
+            return { repo, status: "ready", release };
+          } catch (err) {
+            return {
+              repo,
+              status: "error",
+              error: err instanceof Error ? err.message : String(err),
+            };
+          }
+        }),
+      );
+      if (requestId !== releaseCheckRequestRef.current) return;
+      setReleaseOptions(results);
+      setSelectedReleaseRepos(
+        new Set(
+          results
+            .filter((option) => option.status === "ready" && option.release)
+            .map((option) => option.repo),
+        ),
+      );
+    })();
+  }, [releaseProgress]);
+
+  const handleCancelCheckAvailable = useCallback(() => {
+    releaseCheckRequestRef.current += 1;
+    setReleaseDialogOpen(false);
+  }, []);
+
+  const handleToggleReleaseRepo = useCallback(
+    (repo: string, checked: boolean) => {
+      setSelectedReleaseRepos((prev) => {
+        const next = new Set(prev);
+        if (checked) next.add(repo);
+        else next.delete(repo);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleConfirmCheckAvailable = useCallback(() => {
+    const releases = releaseOptions
+      .filter(
+        (option) =>
+          option.status === "ready" &&
+          option.release &&
+          selectedReleaseRepos.has(option.repo),
+      )
+      .map((option) => option.release as LatestRelease);
+    if (releases.length === 0) return;
+
+    releaseCheckRequestRef.current += 1;
+    setReleaseDialogOpen(false);
+    importSummaryRef.current = [];
+    importErrorsRef.current = [];
+    setReleaseProgress({ percent: 0 });
+
+    void (async () => {
+      const total = releases.length;
+      let lastPercent = -1;
+      const updatePercent = (value: number) => {
+        const percent = Math.max(0, Math.min(100, Math.floor(value)));
+        if (percent === lastPercent) return;
+        lastPercent = percent;
+        setReleaseProgress({ percent });
+      };
+
+      const parsedRoots: ImportedRoot[] = [];
+      for (let i = 0; i < total; i++) {
+        const release = releases[i];
+        updatePercent((i / total) * 100);
+        try {
+          const buffer = await downloadReleaseZip(release, (fraction) => {
+            updatePercent(((i + fraction * 0.8) / total) * 100);
+          });
+          const { nodes, rootIds } = await parseEditorZip(
+            buffer,
+            (fraction) => {
+              updatePercent(((i + 0.8 + fraction * 0.2) / total) * 100);
+            },
+          );
+          for (const rootId of rootIds) {
+            const rootNode = nodes.get(rootId);
+            if (!rootNode) continue;
+            parsedRoots.push({
+              repo: release.repo,
+              releaseLabel: release.releaseName || release.tag,
+              rootName: rootNode.name,
+              rootId,
+              nodes,
+            });
+          }
+        } catch (err) {
+          importErrorsRef.current.push(
+            `${release.repo}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+
+      updatePercent(100);
+
+      if (parsedRoots.length === 0) {
+        finishReleaseImport();
+        return;
+      }
+
+      const current = sessionRef.current;
+      const existingByName = new Map<string, string>();
+      for (const rootId of current.rootIds) {
+        const node = current.nodes.get(rootId);
+        if (node) existingByName.set(node.name.trim().toLowerCase(), rootId);
+      }
+
+      const conflicts: PendingConflict[] = [];
+      for (const root of parsedRoots) {
+        const key = root.rootName.trim().toLowerCase();
+        const existingRootId = existingByName.get(key);
+        if (existingRootId) {
+          conflicts.push({
+            root,
+            existingRootId,
+            folderName: root.rootName,
+            sourceLabel: root.releaseLabel,
+          });
+          continue;
+        }
+        importRawNodes(collectSubtreeNodes(root.rootId, root.nodes), [
+          root.rootId,
+        ]);
+        setExpandedIds((prev) => {
+          if (prev.has(root.rootId)) return prev;
+          const next = new Set(prev);
+          next.add(root.rootId);
+          return next;
+        });
+        existingByName.set(key, root.rootId);
+        importSummaryRef.current.push(`Added "${root.rootName}"`);
+      }
+
+      if (conflicts.length > 0) {
+        setConflictQueue(conflicts);
+      } else {
+        finishReleaseImport();
+      }
+    })();
+  }, [
+    releaseOptions,
+    selectedReleaseRepos,
+    importRawNodes,
+    finishReleaseImport,
+  ]);
+
+  const handleConflictChoice = useCallback(
+    (choice: "merge" | "replace" | "skip") => {
+      const current = conflictQueue[0];
+      if (!current) return;
+      const { root } = current;
+      const latest = sessionRef.current;
+
+      if (choice === "merge") {
+        const existingRootId =
+          findRootIdByName(latest.rootIds, latest.nodes, root.rootName) ??
+          current.existingRootId;
+        mergeImportedRoot(existingRootId, root.nodes, root.rootId);
+        setExpandedIds((prev) => {
+          if (prev.has(existingRootId)) return prev;
+          const next = new Set(prev);
+          next.add(existingRootId);
+          return next;
+        });
+        importSummaryRef.current.push(`Merged "${root.rootName}"`);
+      } else if (choice === "replace") {
+        const existingRootId =
+          findRootIdByName(latest.rootIds, latest.nodes, root.rootName) ??
+          current.existingRootId;
+        replaceImportedRoot(existingRootId, root.nodes, root.rootId);
+        setExpandedIds((prev) => {
+          if (prev.has(root.rootId)) return prev;
+          const next = new Set(prev);
+          next.add(root.rootId);
+          return next;
+        });
+        importSummaryRef.current.push(`Replaced "${root.rootName}"`);
+      } else {
+        importSummaryRef.current.push(`Skipped "${root.rootName}"`);
+      }
+
+      const remaining = conflictQueue.slice(1);
+      setConflictQueue(remaining);
+      if (remaining.length === 0) {
+        finishReleaseImport();
+      }
+    },
+    [
+      conflictQueue,
+      mergeImportedRoot,
+      replaceImportedRoot,
+      finishReleaseImport,
+    ],
   );
 
   const handleContentChange = useCallback(
@@ -947,6 +1142,37 @@ export default function EditorView() {
         >
           import zip
         </button>
+
+        {/* Check available releases */}
+        {releaseProgress ? (
+          <div
+            role="progressbar"
+            aria-label="Importing release"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={releaseProgress.percent}
+            tabIndex={0}
+            className="relative overflow-hidden text-xs border border-dashed border-border px-3 py-1 min-w-[128px] text-center text-foreground"
+            data-ocid="editor.check_available_progress"
+          >
+            <div
+              className="absolute inset-y-0 left-0 bg-foreground/20 transition-[width] duration-150"
+              style={{ width: `${releaseProgress.percent}%` }}
+            />
+            <span className="relative z-10 tabular-nums">
+              {releaseProgress.percent}%
+            </span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleOpenCheckAvailable}
+            className="text-xs border border-dashed border-border px-3 py-1 text-foreground hover:text-accent-foreground hover:border-foreground hover:bg-accent transition-colors"
+            data-ocid="editor.check_available_button"
+          >
+            check available
+          </button>
+        )}
       </div>
 
       {/* Body */}
@@ -1130,6 +1356,31 @@ export default function EditorView() {
           setDeleteTarget(null);
         }}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* Check available releases dialog */}
+      <CheckAvailableDialog
+        open={releaseDialogOpen}
+        options={releaseOptions}
+        selected={selectedReleaseRepos}
+        onToggle={handleToggleReleaseRepo}
+        onConfirm={handleConfirmCheckAvailable}
+        onCancel={handleCancelCheckAvailable}
+      />
+
+      {/* Merge / replace conflict dialog */}
+      <ImportConflictDialog
+        conflict={
+          conflictQueue[0]
+            ? {
+                folderName: conflictQueue[0].folderName,
+                sourceLabel: conflictQueue[0].sourceLabel,
+              }
+            : null
+        }
+        onMerge={() => handleConflictChoice("merge")}
+        onReplace={() => handleConflictChoice("replace")}
+        onSkip={() => handleConflictChoice("skip")}
       />
     </div>
   );

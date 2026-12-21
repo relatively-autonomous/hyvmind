@@ -12,6 +12,10 @@ import {
   useIsCallerAdmin,
   useResetAllData,
 } from "../hooks/useQueries";
+import {
+  getActiveSourceGraphIdSnapshot,
+  getSourceGraphsSnapshot,
+} from "../hooks/useSourceGraphs";
 import { generateTerrainArtwork } from "../utils/perlinTerrainGenerator";
 import { executeArchiveCommand } from "../utils/terminalCommands";
 import {
@@ -783,16 +787,15 @@ export default function TerminalPage() {
         }
         case "inputpreview": {
           try {
-            const raw = localStorage.getItem("source_graphs");
-            const graphs = raw ? JSON.parse(raw) : [];
-            const activeId = localStorage.getItem("active_source_graph_id");
+            const graphs = getSourceGraphsSnapshot();
+            const activeId = getActiveSourceGraphIdSnapshot();
             const activeGraph = activeId
-              ? graphs.find((g: { id: string }) => g.id === activeId)
+              ? graphs.find((g) => g.id === activeId)
               : graphs[0];
             if (!activeGraph) {
               addMessage(
                 "success",
-                "No active source graph found in localStorage.",
+                "No active source graph found in local storage.",
               );
               break;
             }
