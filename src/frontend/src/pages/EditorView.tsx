@@ -53,6 +53,9 @@ type ContextOption =
   | "new-child"
   | "add-attributes"
   | "add-sources"
+  | "cut"
+  | "copy"
+  | "paste"
   | "rename"
   | "delete"
   | "convert-to-source-graph"
@@ -62,6 +65,7 @@ type ContextOption =
 const CONTEXT_OPTIONS: Record<string, ContextOption[]> = {
   curation: [
     "new-child",
+    "paste",
     "convert-to-source-graph",
     "download",
     "push-to-obsidian",
@@ -70,16 +74,40 @@ const CONTEXT_OPTIONS: Record<string, ContextOption[]> = {
     "rename",
     "delete",
   ],
-  swarm: ["new-child", "add-attributes", "add-sources", "rename", "delete"],
-  location: ["new-child", "add-attributes", "add-sources", "rename", "delete"],
-  lawEntity: ["new-child", "add-attributes", "add-sources", "rename", "delete"],
-  interpEntity: ["rename", "delete"],
+  swarm: [
+    "new-child",
+    "paste",
+    "add-attributes",
+    "add-sources",
+    "rename",
+    "delete",
+  ],
+  location: [
+    "new-child",
+    "paste",
+    "add-attributes",
+    "add-sources",
+    "rename",
+    "delete",
+  ],
+  lawEntity: [
+    "new-child",
+    "paste",
+    "add-attributes",
+    "add-sources",
+    "rename",
+    "delete",
+  ],
+  interpEntity: ["cut", "copy", "paste", "rename", "delete"],
 };
 
 const OPTION_LABELS: Record<ContextOption, string> = {
   "new-child": "New",
   "add-attributes": "Add Attributes",
   "add-sources": "Add Sources",
+  cut: "Cut",
+  copy: "Copy",
+  paste: "Paste",
   rename: "Rename",
   delete: "Delete",
   "convert-to-source-graph": "Convert",
@@ -302,6 +330,8 @@ export default function EditorView() {
     importRawNodes,
     mergeImportedRoot,
     replaceImportedRoot,
+    copyFilesToFolder,
+    moveFilesToFolder,
     undo,
     redo,
     canUndo,
@@ -331,6 +361,14 @@ export default function EditorView() {
 
   // Tree navigation state
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectionAnchorId, setSelectionAnchorId] = useState<string | null>(
+    null,
+  );
+  const [clipboard, setClipboard] = useState<{
+    mode: "copy" | "cut";
+    ids: string[];
+  } | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(loadExpandedIds);
   const [pendingCreate, setPendingCreate] = useState<PendingCreateState | null>(
     null,
@@ -371,6 +409,17 @@ export default function EditorView() {
     const nodes = session?.nodes;
     if (!nodes) return;
     setSelectedId((prev) => (prev && !nodes.has(prev) ? null : prev));
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (nodes.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+    setSelectionAnchorId((prev) => (prev && !nodes.has(prev) ? null : prev));
     setExpandedIds((prev) => {
       const next = new Set<string>();
       for (const id of prev) {
@@ -481,14 +530,26 @@ export default function EditorView() {
   const handleContextMenu = useCallback(
     (e: React.MouseEvent, nodeId: string) => {
       e.preventDefault();
+      if (!selectedIds.has(nodeId)) {
+        setSelectedIds(new Set([nodeId]));
+        setSelectionAnchorId(nodeId);
+      }
       setSelectedId(nodeId);
       setContextMenu({ x: e.clientX, y: e.clientY, nodeId });
     },
-    [],
+    [selectedIds],
   );
 
   const handleSelect = useCallback((id: string) => {
     setSelectedId(id);
+    setSelectedIds(new Set([id]));
+    setSelectionAnchorId(id);
+  }, []);
+
+  const handleSelectRange = useCallback((ids: string[], primaryId: string) => {
+    setSelectedIds(new Set(ids));
+    setSelectedId(primaryId);
+    setSelectionAnchorId((prev) => prev ?? primaryId);
   }, []);
 
   const handleToggleExpand = useCallback((id: string) => {
@@ -510,8 +571,12 @@ export default function EditorView() {
           return next;
         });
         setSelectedId(parentId);
+        setSelectedIds(new Set([parentId]));
+        setSelectionAnchorId(parentId);
       } else {
         setSelectedId(null);
+        setSelectedIds(new Set());
+        setSelectionAnchorId(null);
       }
       setPendingCreate({ parentId, type });
       setFileTreeCollapsed(false);
@@ -542,6 +607,8 @@ export default function EditorView() {
 
       setPendingCreate(null);
       setSelectedId(newId);
+      setSelectedIds(new Set([newId]));
+      setSelectionAnchorId(newId);
       setExpandedIds((prev) => {
         const next = new Set(prev);
         if (parentId) next.add(parentId);
@@ -582,6 +649,17 @@ export default function EditorView() {
         return next;
       });
       setSelectedId((prev) => (prev ? remapNodeId(prev, id, newId) : prev));
+      setSelectedIds((prev) => {
+        if (prev.size === 0) return prev;
+        const next = new Set<string>();
+        for (const selected of prev) {
+          next.add(remapNodeId(selected, id, newId));
+        }
+        return next;
+      });
+      setSelectionAnchorId((prev) =>
+        prev ? remapNodeId(prev, id, newId) : prev,
+      );
     },
     [session, renameNode],
   );
@@ -629,6 +707,102 @@ export default function EditorView() {
     [session.nodes, createNode],
   );
 
+  const pasteTargetFolderIdFor = useCallback(
+    (nodeId: string): string | null => {
+      const nodes = session?.nodes;
+      const node = nodes?.get(nodeId);
+      if (!nodes || !node) return null;
+      if (node.type === "folder") return node.id;
+      if (!node.parentId) return null;
+      const parent = nodes.get(node.parentId);
+      return parent?.type === "folder" ? parent.id : null;
+    },
+    [session?.nodes],
+  );
+
+  const handleCopySelection = useCallback(() => {
+    const nodes = session?.nodes;
+    if (!nodes) return;
+    const ids = [...selectedIds].filter((id) => nodes.get(id)?.type === "file");
+    if (ids.length === 0) return;
+    setClipboard({ mode: "copy", ids });
+  }, [selectedIds, session?.nodes]);
+
+  const handleCutSelection = useCallback(() => {
+    const nodes = session?.nodes;
+    if (!nodes) return;
+    const ids = [...selectedIds].filter((id) => nodes.get(id)?.type === "file");
+    if (ids.length === 0) return;
+    setClipboard({ mode: "cut", ids });
+  }, [selectedIds, session?.nodes]);
+
+  const expandFolder = useCallback((folderId: string) => {
+    setExpandedIds((prev) => {
+      if (prev.has(folderId)) return prev;
+      const next = new Set(prev);
+      next.add(folderId);
+      return next;
+    });
+  }, []);
+
+  const pasteIntoFolder = useCallback(
+    (targetFolderId: string) => {
+      if (!clipboard) return;
+      const nodes = session?.nodes;
+      const target = nodes?.get(targetFolderId);
+      if (!nodes || !target || target.type !== "folder") return;
+      const ids = clipboard.ids.filter((id) => nodes.get(id)?.type === "file");
+      if (ids.length === 0) {
+        setClipboard(null);
+        return;
+      }
+
+      if (clipboard.mode === "copy") {
+        const newIds = copyFilesToFolder(ids, targetFolderId);
+        if (newIds.length === 0) return;
+        expandFolder(targetFolderId);
+        setSelectedIds(new Set(newIds));
+        setSelectedId(newIds[newIds.length - 1]);
+        setSelectionAnchorId(newIds[0]);
+      } else {
+        const movedIds = moveFilesToFolder(ids, targetFolderId);
+        setClipboard(null);
+        if (movedIds.length === 0) return;
+        expandFolder(targetFolderId);
+        setSelectedIds(new Set(movedIds));
+        setSelectedId(movedIds[movedIds.length - 1]);
+        setSelectionAnchorId(movedIds[0]);
+      }
+    },
+    [
+      clipboard,
+      session?.nodes,
+      copyFilesToFolder,
+      moveFilesToFolder,
+      expandFolder,
+    ],
+  );
+
+  const handleDropFiles = useCallback(
+    (targetFolderId: string, fileIds: string[]) => {
+      const nodes = session?.nodes;
+      const target = nodes?.get(targetFolderId);
+      if (!nodes || !target || target.type !== "folder") return;
+      const ids = fileIds.filter((id) => {
+        const node = nodes.get(id);
+        return node?.type === "file" && node.parentId !== targetFolderId;
+      });
+      if (ids.length === 0) return;
+      const newIds = copyFilesToFolder(ids, targetFolderId);
+      if (newIds.length === 0) return;
+      expandFolder(targetFolderId);
+      setSelectedIds(new Set(newIds));
+      setSelectedId(newIds[newIds.length - 1]);
+      setSelectionAnchorId(newIds[0]);
+    },
+    [session?.nodes, copyFilesToFolder, expandFolder],
+  );
+
   const handleContextOption = useCallback(
     (option: ContextOption) => {
       if (!contextMenu) return;
@@ -636,6 +810,17 @@ export default function EditorView() {
       setContextMenu(null);
 
       switch (option) {
+        case "cut":
+          handleCutSelection();
+          break;
+        case "copy":
+          handleCopySelection();
+          break;
+        case "paste": {
+          const targetFolderId = pasteTargetFolderIdFor(nodeId);
+          if (targetFolderId) pasteIntoFolder(targetFolderId);
+          break;
+        }
         case "new-child": {
           const node = session?.nodes.get(nodeId);
           const kind = node ? createKindFor(node.nodeType) : null;
@@ -763,6 +948,10 @@ export default function EditorView() {
       handleRequestCreate,
       handleAddAttributes,
       handleAddSources,
+      handleCutSelection,
+      handleCopySelection,
+      pasteTargetFolderIdFor,
+      pasteIntoFolder,
     ],
   );
 
@@ -1042,6 +1231,16 @@ export default function EditorView() {
     return [...(session?.nodes.values() ?? [])];
   }, [session?.nodes]);
 
+  const validClipboardIds = useMemo(() => {
+    if (!clipboard || !session) return [];
+    return clipboard.ids.filter((id) => session.nodes.get(id)?.type === "file");
+  }, [clipboard, session]);
+  const hasClipboard = validClipboardIds.length > 0;
+  const cutIds = useMemo(
+    () => new Set(clipboard?.mode === "cut" ? validClipboardIds : []),
+    [clipboard?.mode, validClipboardIds],
+  );
+
   const viewMode = session?.viewMode ?? "edit";
   const isEmpty = !session || session.rootIds.length === 0;
 
@@ -1275,11 +1474,15 @@ export default function EditorView() {
                   rootIds={session.rootIds}
                   activeFileId={session.activeFileId}
                   selectedId={selectedId}
+                  selectedIds={selectedIds}
+                  selectionAnchorId={selectionAnchorId}
+                  cutIds={cutIds}
                   expandedIds={expandedIds}
                   renameTarget={renameTarget}
                   pendingCreate={pendingCreate}
                   onToggleExpand={handleToggleExpand}
                   onSelect={handleSelect}
+                  onSelectRange={handleSelectRange}
                   onSelectFile={setActiveFile}
                   onRequestCreate={handleRequestCreate}
                   onRequestRename={handleRequestRename}
@@ -1291,6 +1494,7 @@ export default function EditorView() {
                   onAddSources={handleAddSources}
                   onAddAttributes={handleAddAttributes}
                   onContextMenu={handleContextMenu}
+                  onDropFiles={handleDropFiles}
                 />
               </div>
             </>
@@ -1309,7 +1513,14 @@ export default function EditorView() {
       {contextMenu &&
         (() => {
           const node = session?.nodes.get(contextMenu.nodeId);
-          const options = CONTEXT_OPTIONS[node?.nodeType ?? ""] ?? [];
+          const rawOptions = CONTEXT_OPTIONS[node?.nodeType ?? ""] ?? [];
+          const options = rawOptions.filter((opt) => {
+            if (opt !== "paste") return true;
+            return (
+              hasClipboard &&
+              pasteTargetFolderIdFor(contextMenu.nodeId) !== null
+            );
+          });
           if (options.length === 0) return null;
           return (
             <div

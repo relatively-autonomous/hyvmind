@@ -17,11 +17,15 @@ interface FileTreeProps {
   rootIds: string[];
   activeFileId: string | null;
   selectedId: string | null;
+  selectedIds: Set<string>;
+  selectionAnchorId: string | null;
+  cutIds: Set<string>;
   expandedIds: Set<string>;
   renameTarget: { id: string; currentName: string } | null;
   pendingCreate: PendingCreateState | null;
   onToggleExpand: (id: string) => void;
   onSelect: (id: string) => void;
+  onSelectRange: (ids: string[], primaryId: string) => void;
   onSelectFile: (id: string) => void;
   onRequestCreate: (parentId: string | null, type: "folder" | "file") => void;
   onRequestRename: (id: string) => void;
@@ -33,7 +37,10 @@ interface FileTreeProps {
   onAddSources: (folderId: string) => void;
   onAddAttributes: (folderId: string) => void;
   onContextMenu: (e: React.MouseEvent, nodeId: string) => void;
+  onDropFiles: (targetFolderId: string, fileIds: string[]) => void;
 }
+
+const DRAG_MIME = "application/x-hyvmind-editor-files";
 
 type TreeRow =
   | { kind: "node"; id: string; depth: number }
@@ -238,39 +245,53 @@ function TreeRowView({
   depth,
   isActive,
   isSelected,
+  isCut,
+  isDragOver,
   isExpanded,
   isTabbable,
   inRename,
   rowRef,
-  onSelect,
+  onClickRow,
   onSelectFile,
   onToggleExpand,
   onRenameNode,
   onRenameEnd,
   onContextMenu,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDragLeave,
+  onDrop,
 }: {
   node: EditorNode;
   depth: number;
   isActive: boolean;
   isSelected: boolean;
+  isCut: boolean;
+  isDragOver: boolean;
   isExpanded: boolean;
   isTabbable: boolean;
   inRename: boolean;
   rowRef: (el: HTMLDivElement | null) => void;
-  onSelect: (id: string) => void;
+  onClickRow: (e: React.MouseEvent) => void;
   onSelectFile: (id: string) => void;
   onToggleExpand: (id: string) => void;
   onRenameNode: (id: string, newName: string) => void;
   onRenameEnd: () => void;
   onContextMenu: (e: React.MouseEvent, nodeId: string) => void;
+  onDragStart: (e: React.DragEvent) => void;
+  onDragEnd: () => void;
+  onDragOver: (e: React.DragEvent) => void;
+  onDragLeave: (e: React.DragEvent) => void;
+  onDrop: (e: React.DragEvent) => void;
 }) {
   const localRef = useRef<HTMLDivElement>(null);
   const isFolder = node.type === "folder";
   const label = NODE_TYPE_LABELS[node.nodeType] ?? node.nodeType;
   const badge = NODE_TYPE_BADGES[node.nodeType] ?? node.nodeType;
 
-  const handleClick = () => {
-    onSelect(node.id);
+  const handleClick = (e: React.MouseEvent) => {
+    onClickRow(e);
     if (!isFolder) onSelectFile(node.id);
     localRef.current?.focus();
   };
@@ -287,6 +308,7 @@ function TreeRowView({
       aria-expanded={isFolder ? isExpanded : undefined}
       aria-level={depth + 1}
       tabIndex={isTabbable ? 0 : -1}
+      draggable={!isFolder}
       data-ocid={`file_tree.item.${node.id}`}
       className={[
         "group flex w-full items-center gap-1 py-1.5 pr-2 text-left text-xs font-mono",
@@ -297,14 +319,20 @@ function TreeRowView({
           : isSelected
             ? "bg-muted text-foreground"
             : "text-muted-foreground hover:bg-muted hover:text-foreground",
+        isCut ? "opacity-50" : "",
+        isDragOver ? "ring-1 ring-inset ring-ring bg-accent/60" : "",
       ].join(" ")}
       style={rowIndent(depth)}
       onClick={handleClick}
-      onFocus={() => onSelect(node.id)}
       onContextMenu={(e) => {
         e.preventDefault();
         onContextMenu(e, node.id);
       }}
+      onDragStart={isFolder ? undefined : onDragStart}
+      onDragEnd={isFolder ? undefined : onDragEnd}
+      onDragOver={isFolder ? onDragOver : undefined}
+      onDragLeave={isFolder ? onDragLeave : undefined}
+      onDrop={isFolder ? onDrop : undefined}
     >
       <span className="-ml-1 w-5 flex-shrink-0 flex items-center justify-center">
         {isFolder && (
@@ -367,11 +395,15 @@ export function FileTree({
   rootIds,
   activeFileId,
   selectedId,
+  selectedIds,
+  selectionAnchorId,
+  cutIds,
   expandedIds,
   renameTarget,
   pendingCreate,
   onToggleExpand,
   onSelect,
+  onSelectRange,
   onSelectFile,
   onRequestCreate,
   onRequestRename,
@@ -383,10 +415,13 @@ export function FileTree({
   onAddSources,
   onAddAttributes,
   onContextMenu,
+  onDropFiles,
 }: FileTreeProps) {
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const [cursorKey, setCursorKey] = useState<string | null>(null);
   const [actionFocusIndex, setActionFocusIndex] = useState(0);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const pointerDownRef = useRef(false);
 
   const rows = buildRows(nodes, rootIds, expandedIds, pendingCreate);
   // Keyboard order: node rows plus the inline "+ add" rows of empty folders.
@@ -409,6 +444,23 @@ export function FileTree({
     setActionFocusIndex(0);
     rowRefs.current.get(key)?.focus();
   };
+
+  // Focus fires before click on pointer interactions; remember pointer-downs so
+  // focus does not collapse a shift-click range selection. Clear on the next
+  // tick so the click handler's own focus() call is also covered.
+  useEffect(() => {
+    const clear = () => {
+      window.setTimeout(() => {
+        pointerDownRef.current = false;
+      }, 0);
+    };
+    window.addEventListener("pointerup", clear);
+    window.addEventListener("pointercancel", clear);
+    return () => {
+      window.removeEventListener("pointerup", clear);
+      window.removeEventListener("pointercancel", clear);
+    };
+  }, []);
 
   // Restore focus to the tree after the inline draft closes (commit or cancel)
   const wasCreatingRef = useRef(false);
@@ -440,16 +492,104 @@ export function FileTree({
     }
   }, [renameTarget, selectedId]);
 
-  // Keep the keyboard cursor in sync with focus (clicks, tabbing, buttons)
+  // Keep the keyboard cursor in sync with focus (clicks, tabbing, buttons).
+  // Keyboard focus selects the row; pointer focus leaves selection to clicks.
   const handleFocus = (e: React.FocusEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
     for (const [key, el] of rowRefs.current) {
       if (el === target || el.contains(target)) {
         setCursorKey((prev) => (prev === key ? prev : key));
         setActionFocusIndex(0);
+        if (!pointerDownRef.current) {
+          const row = navRows.find((r) => rowKeyOf(r) === key);
+          if (row?.kind === "node") onSelect(row.id);
+          else if (row?.kind === "actions") onSelect(row.parentId);
+        }
         return;
       }
     }
+  };
+
+  const handleNodeClick = (nodeId: string, e: React.MouseEvent) => {
+    const node = nodes.get(nodeId);
+    if (
+      e.shiftKey &&
+      node?.type === "file" &&
+      selectionAnchorId &&
+      nodes.has(selectionAnchorId)
+    ) {
+      const nodeRows = rows.filter(
+        (row): row is Extract<TreeRow, { kind: "node" }> => row.kind === "node",
+      );
+      const anchorIndex = nodeRows.findIndex(
+        (row) => row.id === selectionAnchorId,
+      );
+      const targetIndex = nodeRows.findIndex((row) => row.id === nodeId);
+      if (anchorIndex >= 0 && targetIndex >= 0) {
+        const start = Math.min(anchorIndex, targetIndex);
+        const end = Math.max(anchorIndex, targetIndex);
+        const rangeIds: string[] = [];
+        for (let i = start; i <= end; i++) {
+          const id = nodeRows[i].id;
+          if (nodes.get(id)?.type === "file") rangeIds.push(id);
+        }
+        if (rangeIds.length > 0) {
+          onSelectRange(rangeIds, nodeId);
+          return;
+        }
+      }
+    }
+    onSelect(nodeId);
+  };
+
+  const handleDragStart = (e: React.DragEvent, nodeId: string) => {
+    const node = nodes.get(nodeId);
+    if (!node || node.type !== "file") {
+      e.preventDefault();
+      return;
+    }
+    const draggedIds = selectedIds.has(nodeId)
+      ? [...selectedIds].filter((id) => nodes.get(id)?.type === "file")
+      : [nodeId];
+    if (draggedIds.length === 0) draggedIds.push(nodeId);
+    e.dataTransfer.setData(DRAG_MIME, JSON.stringify(draggedIds));
+    e.dataTransfer.effectAllowed = "copy";
+  };
+
+  const hasFilesDrag = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer.types).includes(DRAG_MIME);
+
+  const handleDragOver = (e: React.DragEvent, folderId: string) => {
+    if (!hasFilesDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setDragOverId((prev) => (prev === folderId ? prev : folderId));
+  };
+
+  const handleDragLeave = (e: React.DragEvent, folderId: string) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+      setDragOverId((prev) => (prev === folderId ? null : prev));
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent, folderId: string) => {
+    if (!hasFilesDrag(e)) return;
+    e.preventDefault();
+    setDragOverId(null);
+    let ids: string[] = [];
+    try {
+      const parsed: unknown = JSON.parse(e.dataTransfer.getData(DRAG_MIME));
+      if (Array.isArray(parsed)) {
+        ids = parsed.filter((id): id is string => typeof id === "string");
+      }
+    } catch {
+      ids = [];
+    }
+    if (ids.length > 0) onDropFiles(folderId, ids);
+  };
+
+  const handleDragEnd = () => {
+    setDragOverId(null);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -611,6 +751,9 @@ export function FileTree({
       data-ocid="file_tree.panel"
       onKeyDown={handleKeyDown}
       onFocus={handleFocus}
+      onPointerDownCapture={() => {
+        pointerDownRef.current = true;
+      }}
     >
       {rows.map((row) => {
         if (row.kind === "draft") {
@@ -738,7 +881,7 @@ export function FileTree({
 
         const node = nodes.get(row.id);
         if (!node) return null;
-        const isSelected = row.id === selectedId;
+        const isSelected = selectedIds.has(row.id);
 
         return (
           <TreeRowView
@@ -747,6 +890,8 @@ export function FileTree({
             depth={row.depth}
             isActive={row.id === activeFileId}
             isSelected={isSelected}
+            isCut={cutIds.has(row.id)}
+            isDragOver={dragOverId === row.id}
             isExpanded={expandedIds.has(row.id)}
             isTabbable={row.id === cursorRowKey}
             inRename={renameTarget?.id === row.id}
@@ -754,12 +899,17 @@ export function FileTree({
               if (el) rowRefs.current.set(row.id, el);
               else rowRefs.current.delete(row.id);
             }}
-            onSelect={onSelect}
+            onClickRow={(e) => handleNodeClick(row.id, e)}
             onSelectFile={onSelectFile}
             onToggleExpand={onToggleExpand}
             onRenameNode={onRenameNode}
             onRenameEnd={onRenameEnd}
             onContextMenu={onContextMenu}
+            onDragStart={(e) => handleDragStart(e, row.id)}
+            onDragEnd={handleDragEnd}
+            onDragOver={(e) => handleDragOver(e, row.id)}
+            onDragLeave={(e) => handleDragLeave(e, row.id)}
+            onDrop={(e) => handleDrop(e, row.id)}
           />
         );
       })}

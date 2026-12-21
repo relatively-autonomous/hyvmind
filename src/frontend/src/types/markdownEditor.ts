@@ -72,6 +72,16 @@ export type EditorAction =
       nodeId: string;
       oldFrontmatter: Record<string, unknown>;
       newFrontmatter: Record<string, unknown>;
+    }
+  | {
+      type: "move";
+      moves: Array<{
+        nodeId: string;
+        oldParentId: string | null;
+        newParentId: string | null;
+        oldName: string;
+        newName: string;
+      }>;
     };
 
 // ---------------------------------------------------------------------------

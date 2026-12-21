@@ -6,6 +6,11 @@ import type {
   EditorViewMode,
 } from "../types/markdownEditor";
 import {
+  type FileMoveRecord,
+  copyFilesToFolderNodes,
+  moveFilesToFolderNodes,
+} from "../utils/editorFileOps";
+import {
   mergeRootSubtree,
   replaceRootSubtree,
 } from "../utils/editorImportMerge";
@@ -125,6 +130,11 @@ export function useMarkdownEditor() {
     if (savedFile) s.activeFileId = savedFile;
     return s;
   });
+
+  // Keep the latest session synchronously reachable from event handlers that
+  // need to return values (copy/move ids) alongside updating state.
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   // Hydrate the session from IndexedDB; migrate any legacy localStorage session.
   useEffect(() => {
@@ -730,6 +740,76 @@ export function useMarkdownEditor() {
     [],
   );
 
+  // ---------------------------------------------------------------------------
+  // copyFilesToFolder / moveFilesToFolder — file-tree clipboard + drag copy
+  // ---------------------------------------------------------------------------
+
+  const copyFilesToFolder = useCallback(
+    (fileIds: string[], targetFolderId: string): string[] => {
+      const current = sessionRef.current;
+      const now = Date.now();
+      const result = copyFilesToFolderNodes(
+        current.nodes,
+        fileIds,
+        targetFolderId,
+        now,
+      );
+      if (result.newIds.length === 0) return [];
+
+      let undoStack = current.undoStack;
+      for (const node of result.createdNodes) {
+        undoStack = pushCapped(undoStack, {
+          type: "create",
+          node,
+          parentId: targetFolderId,
+        });
+      }
+
+      const newSession: EditorSession = {
+        ...current,
+        nodes: result.nodes,
+        undoStack,
+        redoStack: [],
+        lastSavedAt: now,
+      };
+      sessionRef.current = newSession;
+      setSession(newSession);
+      persistSessionToStorage(newSession);
+      return result.newIds;
+    },
+    [],
+  );
+
+  const moveFilesToFolder = useCallback(
+    (fileIds: string[], targetFolderId: string): string[] => {
+      const current = sessionRef.current;
+      const now = Date.now();
+      const result = moveFilesToFolderNodes(
+        current.nodes,
+        fileIds,
+        targetFolderId,
+        now,
+      );
+      if (result.movedIds.length === 0) return [];
+
+      const newSession: EditorSession = {
+        ...current,
+        nodes: result.nodes,
+        undoStack: pushCapped(current.undoStack, {
+          type: "move",
+          moves: result.moves,
+        }),
+        redoStack: [],
+        lastSavedAt: now,
+      };
+      sessionRef.current = newSession;
+      setSession(newSession);
+      persistSessionToStorage(newSession);
+      return result.movedIds;
+    },
+    [],
+  );
+
   return {
     session,
     loadGraphs,
@@ -748,6 +828,8 @@ export function useMarkdownEditor() {
     importRawNodes,
     mergeImportedRoot,
     replaceImportedRoot,
+    copyFilesToFolder,
+    moveFilesToFolder,
   };
 }
 
@@ -795,6 +877,56 @@ function rebuildRootIds(nodes: Map<string, EditorNode>): string[] {
     if (node.nodeType === "curation" && node.parentId === null) ids.push(id);
   }
   return ids;
+}
+
+/** Apply move records forwards (newParentId) or backwards (oldParentId). */
+function applyMoveRecords(
+  nodes: Map<string, EditorNode>,
+  moves: FileMoveRecord[],
+  direction: "forward" | "inverse",
+  now: number,
+): Map<string, EditorNode> {
+  const next = new Map(nodes);
+  for (const move of moves) {
+    const node = next.get(move.nodeId);
+    if (!node) continue;
+    const fromParentId =
+      direction === "forward" ? move.oldParentId : move.newParentId;
+    const toParentId =
+      direction === "forward" ? move.newParentId : move.oldParentId;
+    const name = direction === "forward" ? move.newName : move.oldName;
+
+    next.set(move.nodeId, {
+      ...node,
+      parentId: toParentId,
+      name,
+      updatedAt: now,
+    });
+
+    if (fromParentId) {
+      const fromParent = next.get(fromParentId);
+      if (fromParent) {
+        next.set(fromParentId, {
+          ...fromParent,
+          children: fromParent.children.filter(
+            (childId) => childId !== move.nodeId,
+          ),
+          updatedAt: now,
+        });
+      }
+    }
+    if (toParentId) {
+      const toParent = next.get(toParentId);
+      if (toParent && !toParent.children.includes(move.nodeId)) {
+        next.set(toParentId, {
+          ...toParent,
+          children: [...toParent.children, move.nodeId],
+          updatedAt: now,
+        });
+      }
+    }
+  }
+  return next;
 }
 
 /** Apply a forward action to the nodes map */
@@ -866,6 +998,9 @@ function applyAction(
         });
       }
       break;
+    }
+    case "move": {
+      return applyMoveRecords(next, action.moves, "forward", now);
     }
   }
   return next;
@@ -955,6 +1090,9 @@ function applyInverseAction(
         });
       }
       break;
+    }
+    case "move": {
+      return applyMoveRecords(next, action.moves, "inverse", now);
     }
   }
   return next;
