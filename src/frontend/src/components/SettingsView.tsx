@@ -24,7 +24,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useActor } from "@caffeineai/core-infrastructure";
 import {
   Check,
   Copy,
@@ -38,7 +37,6 @@ import {
 import { useTheme } from "next-themes";
 import { Fragment, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { createActor } from "../backend";
 import type { backendInterface } from "../backend.d";
 import {
   useBeginLink,
@@ -63,6 +61,7 @@ import {
   getBaseTheme,
   getVariant,
 } from "../lib/themes";
+import { useSharedActor } from "../providers/ActorProvider";
 import type { TrustTransaction } from "../types/trustExtensions";
 import { CreateBuzzModal } from "./CreateBuzzModal";
 
@@ -114,8 +113,8 @@ export function SettingsView({
   const { data: userProfile, isLoading: profileLoading } =
     useGetCallerUserProfile();
   const saveProfile = useSaveCallerUserProfile();
-  const rawActor = useActor(createActor as Parameters<typeof useActor>[0]);
-  const actor = rawActor.actor as backendInterface | null;
+  const { actor: rawActor } = useSharedActor();
+  const actor = rawActor as backendInterface | null;
   const { fontPairing, setFontPairing, fontSize, setFontSize } = useSettings();
 
   const [createBuzzOpen, setCreateBuzzOpen] = useState(false);

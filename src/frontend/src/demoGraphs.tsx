@@ -18,6 +18,7 @@ import type {
 import { Directionality } from "./backend";
 import { ALL_THEMES, DEFAULT_THEME } from "./lib/themes";
 import PublicGraphView from "./pages/PublicGraphView";
+import { ActorProvider } from "./providers/ActorProvider";
 import "./index.css";
 
 const creator = Principal.anonymous();
@@ -336,17 +337,19 @@ for (const [id, data] of Object.entries(dataById)) {
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={queryClient}>
     <InternetIdentityProvider>
-      <ThemeProvider
-        attribute="class"
-        themes={ALL_THEMES}
-        defaultTheme={DEFAULT_THEME}
-        enableSystem={false}
-        storageKey="hyvmind-theme"
-      >
-        <div style={{ height: "100vh" }}>
-          <PublicGraphView isLanding />
-        </div>
-      </ThemeProvider>
+      <ActorProvider>
+        <ThemeProvider
+          attribute="class"
+          themes={ALL_THEMES}
+          defaultTheme={DEFAULT_THEME}
+          enableSystem={false}
+          storageKey="hyvmind-theme"
+        >
+          <div style={{ height: "100vh" }}>
+            <PublicGraphView isLanding />
+          </div>
+        </ThemeProvider>
+      </ActorProvider>
     </InternetIdentityProvider>
   </QueryClientProvider>,
 );

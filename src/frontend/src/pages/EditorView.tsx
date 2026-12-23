@@ -25,11 +25,10 @@ import {
   downloadReleaseZip,
   fetchLatestRelease,
 } from "@/utils/githubReleases";
-import { useActor } from "@caffeineai/core-infrastructure";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { createActor } from "../backend";
 import type { backendInterface } from "../backend";
+import { useSharedActor } from "../providers/ActorProvider";
 import {
   canCreate,
   createKindFor,
@@ -338,8 +337,8 @@ export default function EditorView() {
     canRedo,
   } = useMarkdownEditor();
 
-  const rawActor = useActor(createActor as Parameters<typeof useActor>[0]);
-  const backendActor = rawActor.actor as backendInterface | null;
+  const { actor: rawActor } = useSharedActor();
+  const backendActor = rawActor as backendInterface | null;
 
   // Saving indicator
   const [isSaving, setIsSaving] = useState(false);

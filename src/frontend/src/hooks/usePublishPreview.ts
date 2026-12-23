@@ -1,12 +1,11 @@
-import { useActor } from "@caffeineai/core-infrastructure";
 import { useCallback, useRef, useState } from "react";
-import { createActor } from "../backend";
 import type {
   EdgeOperation as BackendEdgeOperation,
   NodeOperation as BackendNodeOperation,
   StagedPublishPreview as BackendStagedPublishPreview,
   backendInterface,
 } from "../backend";
+import { useSharedActor } from "../providers/ActorProvider";
 import type {
   AttributeChange,
   EdgeOperation,
@@ -107,7 +106,7 @@ function mapStagedPreview(
 }
 
 export function usePublishPreview() {
-  const { actor: _rawActor } = useActor(createActor);
+  const { actor: _rawActor } = useSharedActor();
   const actor = _rawActor as backendInterface | null;
   const [previewResult, setPreviewResult] =
     useState<StagedPublishPreview | null>(null);

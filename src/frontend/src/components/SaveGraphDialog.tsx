@@ -21,8 +21,7 @@ import type { PublishedSourceGraphMeta } from "../hooks/usePublicGraphs";
 import { useBackendActor, useSavePublishedGraph } from "../hooks/useQueries";
 import type { TrustBackendExtensions } from "../types/trustExtensions";
 import { graphDataToEditorNodes } from "../utils/graphDataToEditorNodes";
-import { graphDataToMermaid } from "../utils/graphDataToMermaid";
-import MermaidDiagram from "./MermaidDiagram";
+import VersionTree from "./VersionTree";
 
 const EMPTY_CONTRIBS: ContributionView[] = [];
 
@@ -35,31 +34,10 @@ interface SaveGraphDialogProps {
   meta: PublishedSourceGraphMeta;
 }
 
-function filterGraphDataByNodeIds(
-  graphData: GraphData,
-  nodeIds: Set<string>,
-): GraphData {
-  return {
-    curations: graphData.curations.filter((c) => nodeIds.has(c.id)),
-    swarms: graphData.swarms.filter((s) => nodeIds.has(s.id)),
-    locations: graphData.locations.filter((l) => nodeIds.has(l.id)),
-    lawTokens: graphData.lawTokens.filter((lt) => nodeIds.has(lt.id)),
-    interpretationTokens: graphData.interpretationTokens.filter((it) =>
-      nodeIds.has(it.id),
-    ),
-    rootNodes: graphData.rootNodes.filter((r) => nodeIds.has(r.id)),
-    edges: graphData.edges.filter(
-      (e) => nodeIds.has(e.source) && nodeIds.has(e.target),
-    ),
-    sources: graphData.sources,
-  };
-}
-
 interface ChecklistDialogProps {
   isOpen: boolean;
   onClose: () => void;
   graphName: string;
-  graphData: GraphData;
   meta: PublishedSourceGraphMeta;
   coreLabel: string;
   coreStatLabel: string;
@@ -69,8 +47,6 @@ interface ChecklistDialogProps {
     statLabel: string;
   }>;
   checkedExtensions: Set<number>;
-  extNodeIdsByIndex: Map<number, Set<string>>;
-  coreNodeIds: Set<string>;
   selectedExtCount: number;
   handleToggleExtension: (index: number) => void;
   handleSave: () => void;
@@ -88,14 +64,11 @@ function ChecklistDialog({
   isOpen,
   onClose,
   graphName,
-  graphData,
   meta,
   coreLabel,
   coreStatLabel,
   extEntries,
   checkedExtensions,
-  extNodeIdsByIndex,
-  coreNodeIds,
   selectedExtCount,
   handleToggleExtension,
   handleSave,
@@ -110,18 +83,6 @@ function ChecklistDialog({
     | { kind: "extension"; index: number; label: string }
     | null
   >(null);
-
-  const previewNodeIds = useMemo(() => {
-    if (!previewDialog) return null;
-    if (previewDialog.kind === "core") return coreNodeIds;
-    return extNodeIdsByIndex.get(previewDialog.index) ?? new Set<string>();
-  }, [previewDialog, coreNodeIds, extNodeIdsByIndex]);
-
-  const previewMermaid = useMemo(() => {
-    if (!previewNodeIds || previewNodeIds.size === 0) return null;
-    const filtered = filterGraphDataByNodeIds(graphData, previewNodeIds);
-    return graphDataToMermaid(filtered);
-  }, [previewNodeIds, graphData]);
 
   const handleTogglePreview = useCallback(
     (phase: { kind: "core" } | { kind: "extension"; index: number }) => {
@@ -253,24 +214,12 @@ function ChecklistDialog({
               )}
             </div>
 
-            {previewDialog && previewMermaid && (
+            {previewDialog && (
               <div className="border-t border-border pt-3">
-                <p className="text-xs font-semibold mb-2">
-                  {previewDialog.label}
-                </p>
+                <p className="text-xs font-semibold mb-2">Version history</p>
                 <div className="rounded-sm border border-border bg-muted/30 p-2 mb-3">
-                  <MermaidDiagram mermaidText={previewMermaid.mermaidText} />
+                  <VersionTree meta={meta} active={previewDialog} />
                 </div>
-                {previewMermaid.detailLines.length > 0 && (
-                  <div className="text-xs text-muted-foreground space-y-0.5">
-                    <p className="font-semibold text-foreground mb-1">
-                      Attributes & Sources
-                    </p>
-                    {previewMermaid.detailLines.map((line) => (
-                      <p key={line}>{line}</p>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
 
@@ -586,14 +535,11 @@ export default function SaveGraphDialog({
       isOpen={isOpen}
       onClose={onClose}
       graphName={graphName}
-      graphData={graphData}
       meta={meta}
       coreLabel={coreLabel}
       coreStatLabel={coreStatLabel}
       extEntries={extEntries}
       checkedExtensions={checkedExtensions}
-      extNodeIdsByIndex={extNodeIdsByIndex}
-      coreNodeIds={coreNodeIds}
       selectedExtCount={selectedExtCount}
       handleToggleExtension={handleToggleExtension}
       handleSave={handleSave}

@@ -1,7 +1,5 @@
-import { useActor } from "@caffeineai/core-infrastructure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createActor } from "../backend";
-import type { backendInterface } from "../backend.d";
+import { useSharedActor } from "../providers/ActorProvider";
 
 // ---------------------------------------------------------------------------
 // Principal link (hyvmind.xyz)
@@ -11,15 +9,8 @@ import type { backendInterface } from "../backend.d";
 // only covers the app side of that flow.
 // ---------------------------------------------------------------------------
 
-function useBackendActor(): {
-  actor: backendInterface | null;
-  isFetching: boolean;
-} {
-  const result = useActor(createActor as Parameters<typeof useActor>[0]);
-  return {
-    actor: result.actor as backendInterface | null,
-    isFetching: result.isFetching,
-  };
+function useBackendActor() {
+  return useSharedActor();
 }
 
 export interface PrincipalLink {

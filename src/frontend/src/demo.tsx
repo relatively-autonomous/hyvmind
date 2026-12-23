@@ -6,6 +6,7 @@ import ReactDOM from "react-dom/client";
 import type { ForumPostDetail, ForumPostSummary } from "./backend";
 import { ALL_THEMES, DEFAULT_THEME } from "./lib/themes";
 import ForumView from "./pages/ForumView";
+import { ActorProvider } from "./providers/ActorProvider";
 import "./index.css";
 
 const author = Principal.anonymous();
@@ -172,17 +173,19 @@ queryClient.setQueryData(["isCallerAdmin"], true);
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={queryClient}>
     <InternetIdentityProvider>
-      <ThemeProvider
-        attribute="class"
-        themes={ALL_THEMES}
-        defaultTheme={DEFAULT_THEME}
-        enableSystem={false}
-        storageKey="hyvmind-theme"
-      >
-        <div style={{ height: "100vh" }}>
-          <ForumView />
-        </div>
-      </ThemeProvider>
+      <ActorProvider>
+        <ThemeProvider
+          attribute="class"
+          themes={ALL_THEMES}
+          defaultTheme={DEFAULT_THEME}
+          enableSystem={false}
+          storageKey="hyvmind-theme"
+        >
+          <div style={{ height: "100vh" }}>
+            <ForumView />
+          </div>
+        </ThemeProvider>
+      </ActorProvider>
     </InternetIdentityProvider>
   </QueryClientProvider>,
 );

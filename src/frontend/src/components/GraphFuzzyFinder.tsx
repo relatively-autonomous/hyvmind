@@ -95,8 +95,11 @@ export default function GraphFuzzyFinder({
   const [totalMatches, setTotalMatches] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const debounceRef = useRef<number | null>(null);
+  const [searchEnabled, setSearchEnabled] = useState(false);
 
-  const { queries, metas } = useAllPublishedGraphDatas();
+  const { queries, metas } = useAllPublishedGraphDatas(searchEnabled);
+  const isCorpusLoading =
+    searchEnabled && (metas === undefined || queries.some((q) => q.isPending));
 
   // Stable signature: only changes when the underlying graph data changes, so
   // the corpus (and Fuse index) is not rebuilt on every render.
@@ -191,6 +194,18 @@ export default function GraphFuzzyFinder({
     [items],
   );
 
+  const queryRef = useRef(query);
+  queryRef.current = query;
+
+  // Re-run the active search once the lazily loaded corpus finishes indexing.
+  useEffect(() => {
+    if (!searchEnabled || isCorpusLoading) return;
+    const val = queryRef.current;
+    if (val.trim().length === 0) return;
+    if (!fuse) return;
+    runSearch(val);
+  }, [searchEnabled, isCorpusLoading, fuse]);
+
   // Click-outside closes dropdown
   useEffect(() => {
     function handleMouseDown(e: MouseEvent) {
@@ -223,6 +238,7 @@ export default function GraphFuzzyFinder({
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const val = e.target.value;
+    setSearchEnabled(true);
     setQuery(val);
     if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
     if (val.trim().length === 0) {
@@ -309,6 +325,7 @@ export default function GraphFuzzyFinder({
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           onFocus={() => {
+            setSearchEnabled(true);
             if (query.length > 0 && results.length > 0) setIsOpen(true);
           }}
           placeholder="Search nodes, edges, attributes..."
@@ -331,12 +348,17 @@ export default function GraphFuzzyFinder({
       </div>
 
       {/* Dropdown */}
-      {isOpen && results.length > 0 && (
+      {isOpen && (isCorpusLoading || results.length > 0) && (
         <div
           className="absolute top-full left-0 right-0 z-50 mt-0.5 border border-border bg-background shadow-md overflow-hidden max-h-80 overflow-y-auto"
           data-ocid="fuzzy_finder.dropdown"
         >
-          {nodes.length > 0 && (
+          {isCorpusLoading && (
+            <div className="px-3 py-2 font-mono text-xs text-muted-foreground">
+              Loading search index…
+            </div>
+          )}
+          {!isCorpusLoading && nodes.length > 0 && (
             <div>
               <SectionLabel label="Nodes" />
               {nodes.map((r) => {
@@ -354,7 +376,7 @@ export default function GraphFuzzyFinder({
               })}
             </div>
           )}
-          {edges.length > 0 && (
+          {!isCorpusLoading && edges.length > 0 && (
             <div>
               <SectionLabel label="Edges" />
               {edges.map((r) => {
@@ -372,7 +394,7 @@ export default function GraphFuzzyFinder({
               })}
             </div>
           )}
-          {attrs.length > 0 && (
+          {!isCorpusLoading && attrs.length > 0 && (
             <div>
               <SectionLabel label="Attributes" />
               {attrs.map((r) => {
@@ -390,7 +412,7 @@ export default function GraphFuzzyFinder({
               })}
             </div>
           )}
-          {totalMatches > results.length && (
+          {!isCorpusLoading && totalMatches > results.length && (
             <div className="px-3 py-1 border-t border-border bg-muted/20 font-mono text-[10px] text-muted-foreground">
               top {results.length} of {totalMatches} matches — keep typing to
               narrow
@@ -400,16 +422,19 @@ export default function GraphFuzzyFinder({
       )}
 
       {/* No results */}
-      {isOpen && query.trim().length > 0 && totalMatches === 0 && (
-        <div
-          className="absolute top-full left-0 right-0 z-50 mt-0.5 border border-border bg-background px-3 py-2"
-          data-ocid="fuzzy_finder.empty_state"
-        >
-          <span className="font-mono text-xs text-muted-foreground">
-            No results for "{query}"
-          </span>
-        </div>
-      )}
+      {isOpen &&
+        !isCorpusLoading &&
+        query.trim().length > 0 &&
+        totalMatches === 0 && (
+          <div
+            className="absolute top-full left-0 right-0 z-50 mt-0.5 border border-border bg-background px-3 py-2"
+            data-ocid="fuzzy_finder.empty_state"
+          >
+            <span className="font-mono text-xs text-muted-foreground">
+              No results for "{query}"
+            </span>
+          </div>
+        )}
     </div>
   );
 }

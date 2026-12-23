@@ -25,14 +25,22 @@ export interface PublishedGraphSliceActor {
 export async function fetchPublishedGraphData(
   actor: PublishedGraphSliceActor,
   publishedId: string,
+  onProgress?: (percent: number) => void,
 ): Promise<GraphData | null> {
+  onProgress?.(0);
   const pageStarts = await actor.getPublishedGraphPageStarts(publishedId);
   if (!pageStarts || pageStarts.length === 0) return null;
 
+  const totalSlices = pageStarts.length;
+  let completedSlices = 0;
+  onProgress?.(10);
   const slices = await Promise.all(
-    pageStarts.map((cursor) =>
-      actor.getPublishedGraphSlice(publishedId, cursor),
-    ),
+    pageStarts.map(async (cursor) => {
+      const slice = await actor.getPublishedGraphSlice(publishedId, cursor);
+      completedSlices += 1;
+      onProgress?.(10 + Math.round((completedSlices / totalSlices) * 85));
+      return slice;
+    }),
   );
 
   const curations: Curation[] = [];
@@ -52,6 +60,7 @@ export async function fetchPublishedGraphData(
     edges.push(...slice.edges);
   }
 
+  onProgress?.(100);
   return {
     curations,
     swarms,

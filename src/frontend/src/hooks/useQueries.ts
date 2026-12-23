@@ -1,4 +1,4 @@
-import { useActor, useInternetIdentity } from "@caffeineai/core-infrastructure";
+import { useInternetIdentity } from "@caffeineai/core-infrastructure";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type {
@@ -13,36 +13,11 @@ import type {
   NodeId,
   backendInterface,
 } from "../backend";
-import { createActor as createBaseActor } from "../backend";
-import type { CreateActorOptions, ExternalBlob } from "../backend";
-
-function createActorWithDefaults(
-  canisterId: string,
-  _uploadFile: (file: ExternalBlob) => Promise<Uint8Array>,
-  _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>,
-  options: CreateActorOptions = {},
-) {
-  return createBaseActor(canisterId, _uploadFile, _downloadFile, {
-    ...options,
-    agentOptions: {
-      ...options.agentOptions,
-      retryTimes: 1,
-    },
-  });
-}
+import { useSharedActor } from "../providers/ActorProvider";
 
 // Typed wrapper to get a properly-typed backend actor
-export function useBackendActor(): {
-  actor: backendInterface | null;
-  isFetching: boolean;
-} {
-  const result = useActor(
-    createActorWithDefaults as unknown as Parameters<typeof useActor>[0],
-  );
-  return {
-    actor: result.actor as backendInterface | null,
-    isFetching: result.isFetching,
-  };
+export function useBackendActor() {
+  return useSharedActor();
 }
 
 // Helper to clear cached tree data (kept for backward compatibility with Header)

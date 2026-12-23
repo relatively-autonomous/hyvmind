@@ -1,11 +1,10 @@
-import { useActor } from "@caffeineai/core-infrastructure";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { createActor } from "../backend";
+import { useEffect, useRef, useState } from "react";
 import type {
   PublishedSourceGraphMeta as BackendPublishedSourceGraphMeta,
   GraphData,
-  backendInterface,
 } from "../backend.d";
+import { useSharedActor } from "../providers/ActorProvider";
 import { fetchPublishedGraphData } from "../utils/publishedGraphData";
 
 // ---------------------------------------------------------------------------
@@ -18,21 +17,6 @@ export type PublishedSourceGraphMeta = BackendPublishedSourceGraphMeta;
 // The backend type uses Principal for creator; the generated bindings handle
 // the Principal↔string conversion, so ExtensionEntry fields are bigints.
 export type { ExtensionEntry } from "../backend.d";
-
-// ---------------------------------------------------------------------------
-// Typed actor helper (same pattern as useQueries.ts)
-// ---------------------------------------------------------------------------
-
-function useBackendActor(): {
-  actor: backendInterface | null;
-  isFetching: boolean;
-} {
-  const result = useActor(createActor as Parameters<typeof useActor>[0]);
-  return {
-    actor: result.actor as backendInterface | null,
-    isFetching: result.isFetching,
-  };
-}
 
 // ---------------------------------------------------------------------------
 // Hooks
@@ -55,6 +39,10 @@ export function usePublishedGraphMetas() {
   });
 }
 
+export function useBackendActor() {
+  return useSharedActor();
+}
+
 /**
  * Fetches the full GraphData for a single published source graph.
  * Returns null when the id is null or when the backend returns an empty optional.
@@ -62,15 +50,30 @@ export function usePublishedGraphMetas() {
  */
 export function usePublishedGraphData(id: string | null) {
   const { actor, isFetching } = useBackendActor();
+  const [progress, setProgress] = useState(0);
+  const requestIdRef = useRef(0);
 
-  return useQuery<GraphData | null>({
+  // Reset progress when switching to a different graph.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: id is intentionally the trigger
+  useEffect(() => {
+    requestIdRef.current += 1;
+    setProgress(0);
+  }, [id]);
+
+  const query = useQuery<GraphData | null>({
     queryKey: ["publishedGraphData", id],
     queryFn: async (): Promise<GraphData | null> => {
       if (!actor || !id) return null;
-      return fetchPublishedGraphData(actor, id);
+      const requestId = ++requestIdRef.current;
+      setProgress(0);
+      return fetchPublishedGraphData(actor, id, (percent) => {
+        if (requestIdRef.current === requestId) setProgress(percent);
+      });
     },
     enabled: !!actor && !isFetching && !!id,
   });
+
+  return { ...query, progress };
 }
 
 /**
@@ -78,7 +81,7 @@ export function usePublishedGraphData(id: string | null) {
  * Returns the raw useQueries result array alongside the metadata list
  * so callers can track per-graph loading status.
  */
-export function useAllPublishedGraphDatas() {
+export function useAllPublishedGraphDatas(enabled = true) {
   const { actor, isFetching } = useBackendActor();
   const { data: metas } = usePublishedGraphMetas();
 
@@ -89,7 +92,7 @@ export function useAllPublishedGraphDatas() {
         if (!actor) return null;
         return fetchPublishedGraphData(actor, meta.id);
       },
-      enabled: !!actor && !isFetching && metas !== undefined,
+      enabled: enabled && !!actor && !isFetching && metas !== undefined,
     })),
   });
 

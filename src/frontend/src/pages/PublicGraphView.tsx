@@ -285,7 +285,11 @@ function GraphDetail({
   onBack,
   filterStatesRef,
 }: GraphDetailProps) {
-  const { data: graphData, isLoading } = usePublishedGraphData(selectedId);
+  const {
+    data: graphData,
+    isLoading,
+    progress,
+  } = usePublishedGraphData(selectedId);
   const meta = graphs.find((g) => g.id === selectedId);
   const graphName = meta?.name ?? "Graph";
   const [selectedNode, setSelectedNode] = useState<SourceNode | null>(null);
@@ -413,7 +417,34 @@ function GraphDetail({
         </span>
       </div>
 
-      {isLoading && <Spinner />}
+      {isLoading && (
+        <div
+          className="flex flex-1 items-center justify-center px-6"
+          data-ocid="public_graph.loading_state"
+        >
+          <div className="w-full max-w-xs flex flex-col gap-2">
+            <span className="font-mono text-xs text-muted-foreground">
+              {progress > 0
+                ? `Fetching graph… ${progress}%`
+                : "Preparing graph… 0%"}
+            </span>
+            <div
+              className="h-1.5 w-full overflow-hidden rounded-sm bg-secondary"
+              role="progressbar"
+              tabIndex={0}
+              aria-label="Loading graph progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress}
+            >
+              <div
+                className="h-full bg-primary transition-[width] duration-300 ease-out"
+                style={{ width: `${Math.max(progress, 4)}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {!isLoading && currentGraph && (
         <div className="flex flex-1 min-h-0">

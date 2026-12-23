@@ -1,8 +1,7 @@
-import { useActor } from "@caffeineai/core-infrastructure";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { createActor } from "../backend";
 import type { backendInterface } from "../backend";
+import { useSharedActor } from "../providers/ActorProvider";
 import type { SourceRef } from "../types/sourceGraph";
 import type {
   PublishedNodeInfo,
@@ -116,7 +115,7 @@ export function sourceGraphToInput(graph: SourceGraph) {
 }
 
 export function usePublishGraph() {
-  const { actor: _rawActor } = useActor(createActor);
+  const { actor: _rawActor } = useSharedActor();
   const actor = _rawActor as backendInterface | null;
   const queryClient = useQueryClient();
   const [isPublishing, setIsPublishing] = useState(false);

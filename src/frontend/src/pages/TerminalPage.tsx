@@ -1,10 +1,9 @@
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useActor, useInternetIdentity } from "@caffeineai/core-infrastructure";
+import { useInternetIdentity } from "@caffeineai/core-infrastructure";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { GraphData, backendInterface } from "../backend";
-import { createActor } from "../backend";
 import TerminalDisambiguationPicker from "../components/TerminalDisambiguationPicker";
 import TerminalOntologyOutput from "../components/TerminalOntologyOutput";
 import {
@@ -16,6 +15,7 @@ import {
   getActiveSourceGraphIdSnapshot,
   getSourceGraphsSnapshot,
 } from "../hooks/useSourceGraphs";
+import { useSharedActor } from "../providers/ActorProvider";
 import { generateTerrainArtwork } from "../utils/perlinTerrainGenerator";
 import { fetchPublishedGraphData } from "../utils/publishedGraphData";
 import { executeArchiveCommand } from "../utils/terminalCommands";
@@ -142,7 +142,7 @@ export default function TerminalPage() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const { data: graphData } = useGetOwnedData();
-  const { actor: _rawActor } = useActor(createActor);
+  const { actor: _rawActor } = useSharedActor();
   const actor = _rawActor as backendInterface | null;
   const queryClient = useQueryClient();
   const { data: isAdmin } = useIsCallerAdmin();
