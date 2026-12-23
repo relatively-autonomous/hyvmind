@@ -6276,9 +6276,42 @@ actor {
     "published-" # Time.now().toText() # "-" # creator.hash().toText()
   };
 
+  // Current profile names for published graph authors. Stored creatorName /
+  // extendedByName are snapshots from publish time; prefer the live profile so
+  // renames (and profiles created after publishing) show up.
+  func currentAuthorName(principal : Principal, fallback : Text) : Text {
+    switch (userProfiles.get(principal)) {
+      case (?profile) { profile.name };
+      case (null) { fallback };
+    };
+  };
+
+  func appendUniqueName(names : [Text], name : Text) : [Text] {
+    if (names.find<Text>(func (n : Text) : Bool { n == name }) != null) {
+      names;
+    } else {
+      names.concat([name]);
+    };
+  };
+
+  func withCurrentAuthorNames(m : PublishedSourceGraphMeta) : PublishedSourceGraphMeta {
+    let creatorName = currentAuthorName(m.creator, m.creatorName);
+    let extensionLog = m.extensionLog.map(func (e : ExtensionEntry) : ExtensionEntry {
+      { e with extendedByName = currentAuthorName(e.extendedBy, e.extendedByName) }
+    });
+    var authors : [Text] = [];
+    authors := appendUniqueName(authors, creatorName);
+    for (e in extensionLog.vals()) {
+      authors := appendUniqueName(authors, e.extendedByName);
+    };
+    { m with creatorName; extensionLog; authors };
+  };
+
   // ─── getAllPublishedSourceGraphs: Return all published source graph metadata ──
   public query func getAllPublishedSourceGraphs() : async [PublishedSourceGraphMeta] {
-    publishedSourceGraphs.values().toArray()
+    publishedSourceGraphs.values().map(func (m : PublishedSourceGraphMeta) : PublishedSourceGraphMeta {
+      withCurrentAuthorNames(m);
+    }).toArray()
   };
 
   // ─── linkWallet: Bind the caller's principal to an EVM wallet via a ──────────
@@ -7445,15 +7478,16 @@ actor {
   };
 
   func serializeMeta(m : PublishedSourceGraphMeta) : Text {
+    let meta = withCurrentAuthorNames(m);
     let authorNames = Map.empty<Principal, Text>();
-    authorNames.add(m.creator, m.creatorName);
-    for (ext in m.extensionLog.vals()) {
+    authorNames.add(meta.creator, meta.creatorName);
+    for (ext in meta.extensionLog.vals()) {
       if (authorNames.get(ext.extendedBy) == null) {
         authorNames.add(ext.extendedBy, ext.extendedByName);
       };
     };
     let extEntries = List.empty<Text>();
-    for (ext in m.extensionLog.vals()) {
+    for (ext in meta.extensionLog.vals()) {
       extEntries.add(jsonObject([
         ("extendedAt", jsonInt(ext.extendedAt)),
         ("extendedBy", jsonText(ext.extendedBy.toText())),
@@ -7501,7 +7535,7 @@ actor {
       ("id", jsonText(m.id)),
       ("name", jsonText(m.name)),
       ("creator", jsonText(m.creator.toText())),
-      ("creatorName", jsonText(m.creatorName)),
+      ("creatorName", jsonText(meta.creatorName)),
       ("publishedAt", jsonInt(m.publishedAt)),
       ("nodeCount", jsonNat(m.nodeCount)),
       ("edgeCount", jsonNat(m.edgeCount)),

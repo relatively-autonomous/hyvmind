@@ -52,10 +52,27 @@ const defaultFilterState = (): FilterState => ({
 // Sub-components
 // ---------------------------------------------------------------------------
 
-function fmtPrincipal(p: unknown): string {
+function principalText(p: unknown): string {
   return typeof (p as { toText?: () => string }).toText === "function"
-    ? `${(p as { toText: () => string }).toText().slice(0, 10)}...`
-    : `${String(p).slice(0, 10)}...`;
+    ? (p as { toText: () => string }).toText()
+    : String(p);
+}
+
+function fmtPrincipal(p: unknown): string {
+  const text = principalText(p);
+  if (text.length <= 22) return text;
+  return `${text.slice(0, 10)}…${text.slice(-6)}`;
+}
+
+function authorLabel(
+  name: string | null | undefined,
+  principal: unknown,
+): string {
+  const principalStr = principalText(principal);
+  const short = fmtPrincipal(principalStr);
+  const trimmedName = (name ?? "").trim();
+  if (!trimmedName || trimmedName === principalStr) return short;
+  return `${trimmedName} (${short})`;
 }
 
 function Spinner() {
@@ -85,12 +102,21 @@ function GraphCardWithSave({ meta, onView, onSave }: GraphCardWithSaveProps) {
   const crossRefEdges =
     Number(meta.edgeCount) - Number(meta.hierarchyEdgeCount ?? 0n);
   const hierarchyEdges = Number(meta.hierarchyEdgeCount ?? 0n);
-  const authorIds = Array.from(
-    new Set([
-      meta.creator.toText(),
-      ...meta.extensionLog.map((e) => e.extendedBy.toText()),
-    ]),
-  );
+  const authorsByPrincipal = new Map<
+    string,
+    { principal: unknown; name: string }
+  >();
+  const addAuthor = (principal: unknown, name: string) => {
+    const key = principalText(principal);
+    if (!authorsByPrincipal.has(key)) {
+      authorsByPrincipal.set(key, { principal, name });
+    }
+  };
+  addAuthor(meta.creator, meta.creatorName);
+  for (const entry of meta.extensionLog) {
+    addAuthor(entry.extendedBy, entry.extendedByName);
+  }
+  const authors = Array.from(authorsByPrincipal.values());
 
   return (
     <div
@@ -99,13 +125,23 @@ function GraphCardWithSave({ meta, onView, onSave }: GraphCardWithSaveProps) {
     >
       {/* Authors */}
       <div className="font-mono text-xs text-muted-foreground mb-0.5">
-        Authors: {authorIds.map(fmtPrincipal).join(", ")}
+        Authors:{" "}
+        {authors.map((author, i) => (
+          <span
+            key={principalText(author.principal)}
+            title={principalText(author.principal)}
+          >
+            {i > 0 && ", "}
+            {authorLabel(author.name, author.principal)}
+          </span>
+        ))}
       </div>
 
       {/* Core line */}
       <div className="font-mono text-xs text-muted-foreground mb-1 flex flex-wrap items-baseline gap-x-2">
-        <span>
-          Core &mdash; {fmtPrincipal(meta.creator)} &mdash; {date}
+        <span title={principalText(meta.creator)}>
+          Core &mdash; {authorLabel(meta.creatorName, meta.creator)} &mdash;{" "}
+          {date}
         </span>
         {meta.comment && (
           <span
@@ -136,7 +172,10 @@ function GraphCardWithSave({ meta, onView, onSave }: GraphCardWithSaveProps) {
                 key={String(entry.extendedAt)}
                 className="font-mono text-xs text-muted-foreground"
               >
-                Extension #{i + 1} &mdash; {fmtPrincipal(entry.extendedBy)}{" "}
+                Extension #{i + 1} &mdash;{" "}
+                <span title={principalText(entry.extendedBy)}>
+                  {authorLabel(entry.extendedByName, entry.extendedBy)}
+                </span>{" "}
                 {entry.comment && (
                   <span
                     className="text-foreground font-semibold"
