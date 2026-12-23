@@ -56,7 +56,9 @@ const BG_LIGHT = "#f5f5f5";
 // desktop right-click). Movement beyond the tolerance cancels it (pan/scroll).
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_MOVE_TOLERANCE = 10;
-const LONG_PRESS_HIT_RADIUS_PX = 14;
+const NODE_HIT_RADIUS_PX = 14;
+const LINK_HIT_RADIUS_PX = 6;
+const CLICK_MOVE_TOLERANCE = 5;
 
 // Visual-only expand/collapse easing (does not touch node positions/forces).
 const EXPAND_TWEEN_MS = 700;
@@ -66,6 +68,22 @@ const COLLAPSE_STAGGER_MS = 0;
 
 const easeInOutCubic = (t: number) =>
   t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+
+function neighborIdsForNode(nodeId: string, links: FGLink[]): Set<string> {
+  const neighborIds = new Set<string>();
+  neighborIds.add(nodeId);
+  for (const link of links) {
+    const srcId = String(
+      typeof link.source === "object" ? link.source.id : link.source,
+    );
+    const tgtId = String(
+      typeof link.target === "object" ? link.target.id : link.target,
+    );
+    if (srcId === nodeId) neighborIds.add(tgtId);
+    if (tgtId === nodeId) neighborIds.add(srcId);
+  }
+  return neighborIds;
+}
 
 interface NodeVisual {
   scale: number;
@@ -231,17 +249,6 @@ export function SourceGraphDiagram({
         cache.set(n.id, { x: n.x, y: n.y });
       }
     }
-  }, []);
-
-  const applyPointerHitAreas = useCallback((fg: FGInstance) => {
-    // force-graph throttles shadow-canvas (hit-test) refreshes to 800ms;
-    // re-applying the pointer-area paint flushes it immediately.
-    fg.nodePointerAreaPaint((node, color, ctx) => {
-      ctx.beginPath();
-      ctx.arc(node.x ?? 0, node.y ?? 0, 9, 0, 2 * Math.PI);
-      ctx.fillStyle = color;
-      ctx.fill();
-    });
   }, []);
 
   // Visual-only rAF tween for node scale/alpha (does not touch x/y/forces).
@@ -606,7 +613,6 @@ export function SourceGraphDiagram({
       fg.warmupTicks(transitionPush ? 0 : 30);
       pauseNextPushRef.current = false;
       fg.graphData(data);
-      applyPointerHitAreas(fg);
       if (pendingExpand) {
         pendingExpandTransitionRef.current = null;
         startExpandTransitionAnimation(fg, pendingExpand, data);
@@ -617,12 +623,7 @@ export function SourceGraphDiagram({
         if (rootId) focusOnNode(fg, rootId, false, new Map(), 500);
       }
     },
-    [
-      captureCurrentPositions,
-      applyPointerHitAreas,
-      startExpandTransitionAnimation,
-      focusOnNode,
-    ],
+    [captureCurrentPositions, startExpandTransitionAnimation, focusOnNode],
   );
 
   // Hover highlight state
@@ -1031,6 +1032,16 @@ export function SourceGraphDiagram({
   const graphDataRef = useRef(graphData);
   useEffect(() => {
     graphDataRef.current = graphData;
+    // Keep hover dimming in sync when expansion/collapse changes the visible
+    // node/link subset under a stationary pointer.
+    const hoveredId = hoveredNodeIdRef.current;
+    if (!hoveredId) return;
+    if (!graphData.nodes.some((n) => n.id === hoveredId)) {
+      hoveredNodeIdRef.current = null;
+      neighborIdsRef.current = new Set();
+      return;
+    }
+    neighborIdsRef.current = neighborIdsForNode(hoveredId, graphData.links);
   }, [graphData]);
 
   // ------------------------------------------------------------------
@@ -1071,9 +1082,9 @@ export function SourceGraphDiagram({
     fg.autoPauseRedraw(false)
       .warmupTicks(30)
       .d3VelocityDecay(0.6)
+      .enablePointerInteraction(false)
+      .enableNodeDrag(false)
       .nodeId("id")
-      .nodeLabel("name")
-      .linkLabel("label")
       .linkDirectionalArrowLength(6)
       .linkDirectionalArrowRelPos(1)
       .linkLineDash((link) =>
@@ -1181,42 +1192,7 @@ export function SourceGraphDiagram({
         }
         ctx.globalAlpha = 1.0;
       })
-      .nodeCanvasObjectMode(() => "replace")
-      .onNodeHover((node) => {
-        if (node) {
-          const neighborIds = new Set<string>();
-          neighborIds.add(node.id);
-          for (const link of graphDataRef.current.links) {
-            const srcId = String(
-              typeof link.source === "object" ? link.source.id : link.source,
-            );
-            const tgtId = String(
-              typeof link.target === "object" ? link.target.id : link.target,
-            );
-            if (srcId === node.id) neighborIds.add(tgtId);
-            if (tgtId === node.id) neighborIds.add(srcId);
-          }
-          neighborIdsRef.current = neighborIds;
-          hoveredNodeIdRef.current = node.id;
-        } else {
-          neighborIdsRef.current = new Set();
-          hoveredNodeIdRef.current = null;
-        }
-      })
-      .onNodeClick((node) => {
-        if (longPressHandledRef.current) {
-          longPressHandledRef.current = false;
-          return;
-        }
-        if (transitionAnimatingRef.current) return;
-        const kids = childrenByParentRef.current.get(node.id);
-        if (collapsibleRef.current && kids && kids.length > 0) {
-          toggleExpanded(node.id);
-        }
-      })
-      .onNodeRightClick((node) => {
-        emitNodeDetails(node);
-      });
+      .nodeCanvasObjectMode(() => "replace");
     // Merge node positions into the cache when the simulation settles.
     // Merge (not replace): with collapsible navigation only the visible subset
     // is in the simulation, and hidden nodes must keep their cached positions.
@@ -1284,8 +1260,10 @@ export function SourceGraphDiagram({
   }, [graphData, pushGraphData]);
 
   // ------------------------------------------------------------------
-  // Touch long-press opens node details (desktop right-click equivalent).
-  // A short tap still falls through to force-graph's onNodeClick (expand).
+  // Pointer interactions: hover highlight/cursor/tooltip, left-click
+  // expand/collapse, right-click details, and touch long-press details.
+  // Hit-testing uses node coordinates instead of force-graph's shadow-canvas
+  // pixel lookup, which breaks under Brave's canvas fingerprinting protection.
   // ------------------------------------------------------------------
   useEffect(() => {
     const el = containerRef.current;
@@ -1298,16 +1276,104 @@ export function SourceGraphDiagram({
       }
     };
 
+    let canvasEl: HTMLCanvasElement | null = null;
+    const getCanvas = (): HTMLCanvasElement | null => {
+      if (!canvasEl) {
+        canvasEl = el.querySelector("canvas");
+      }
+      return canvasEl;
+    };
+
+    // Simple hover tooltip (replaces force-graph's built-in tooltip, which is
+    // disabled along with its shadow-canvas pointer interaction).
+    const tooltip = document.createElement("div");
+    tooltip.setAttribute("aria-hidden", "true");
+    tooltip.style.cssText = [
+      "position:absolute",
+      "display:none",
+      "pointer-events:none",
+      "z-index:20",
+      "max-width:260px",
+      "padding:4px 8px",
+      "border-radius:3px",
+      "background:rgba(0,0,0,0.82)",
+      "color:#fff",
+      "font-family:monospace",
+      "font-size:11px",
+      "line-height:1.35",
+      "white-space:nowrap",
+      "overflow:hidden",
+      "text-overflow:ellipsis",
+    ].join(";");
+    el.appendChild(tooltip);
+    let tooltipText = "";
+
+    const hideTooltip = () => {
+      tooltip.style.display = "none";
+    };
+
+    const showTooltip = (
+      text: string | undefined,
+      clientX: number,
+      clientY: number,
+    ) => {
+      if (!text) {
+        hideTooltip();
+        return;
+      }
+      if (text !== tooltipText) {
+        tooltip.textContent = text;
+        tooltipText = text;
+      }
+      tooltip.style.display = "block";
+      const rect = el.getBoundingClientRect();
+      const maxLeft = Math.max(4, rect.width - tooltip.offsetWidth - 4);
+      const maxTop = Math.max(4, rect.height - tooltip.offsetHeight - 4);
+      const left = Math.min(Math.max(4, clientX - rect.left + 12), maxLeft);
+      const top = Math.min(Math.max(4, clientY - rect.top + 12), maxTop);
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${top}px`;
+    };
+
+    const setCursor = (node: FGNode | null) => {
+      const canvas = getCanvas();
+      if (!canvas) return;
+      const next = node ? "pointer" : "";
+      if (canvas.style.cursor !== next) canvas.style.cursor = next;
+    };
+
+    let hoveredNodeObject: FGNode | null = null;
+    const applyHoverNode = (node: FGNode | null) => {
+      if (node === hoveredNodeObject) return;
+      hoveredNodeObject = node;
+      if (node) {
+        neighborIdsRef.current = neighborIdsForNode(
+          node.id,
+          graphDataRef.current.links,
+        );
+        hoveredNodeIdRef.current = node.id;
+      } else {
+        neighborIdsRef.current = new Set();
+        hoveredNodeIdRef.current = null;
+      }
+    };
+
+    const clearHover = () => {
+      applyHoverNode(null);
+      setCursor(null);
+      hideTooltip();
+    };
+
     const findNodeAt = (clientX: number, clientY: number): FGNode | null => {
       const fg = fgRef.current;
       if (!fg) return null;
-      const canvas = el.querySelector("canvas");
+      const canvas = getCanvas();
       if (!canvas) return null;
       const rect = canvas.getBoundingClientRect();
       const px = clientX - rect.left;
       const py = clientY - rect.top;
       const p = fg.screen2GraphCoords(px, py);
-      const p2 = fg.screen2GraphCoords(px + LONG_PRESS_HIT_RADIUS_PX, py);
+      const p2 = fg.screen2GraphCoords(px + NODE_HIT_RADIUS_PX, py);
       const threshold = Math.max(1e-6, Math.abs(p2.x - p.x));
       const thresholdSq = threshold * threshold;
       let best: FGNode | null = null;
@@ -1328,8 +1394,100 @@ export function SourceGraphDiagram({
       return best;
     };
 
+    const resolveLinkEndpoint = (endpoint: unknown): FGNode | null => {
+      if (!endpoint || typeof endpoint !== "object") return null;
+      const node = endpoint as FGNode;
+      if (typeof node.x !== "number" || typeof node.y !== "number") {
+        return null;
+      }
+      return node;
+    };
+
+    const findLinkAt = (clientX: number, clientY: number): FGLink | null => {
+      const fg = fgRef.current;
+      if (!fg) return null;
+      const canvas = getCanvas();
+      if (!canvas) return null;
+      const rect = canvas.getBoundingClientRect();
+      const px = clientX - rect.left;
+      const py = clientY - rect.top;
+      const p = fg.screen2GraphCoords(px, py);
+      const p2 = fg.screen2GraphCoords(px + LINK_HIT_RADIUS_PX, py);
+      const threshold = Math.max(1e-6, Math.abs(p2.x - p.x));
+      const thresholdSq = threshold * threshold;
+      let best: FGLink | null = null;
+      let bestDistSq = thresholdSq;
+      for (const link of graphDataRef.current.links) {
+        if (!link.label) continue;
+        const src = resolveLinkEndpoint(link.source);
+        const tgt = resolveLinkEndpoint(link.target);
+        if (!src || !tgt) continue;
+        if (
+          !allVisibleRef.current &&
+          (!visibleIdsRef.current.has(src.id) ||
+            !visibleIdsRef.current.has(tgt.id))
+        ) {
+          continue;
+        }
+        const sx = src.x ?? 0;
+        const sy = src.y ?? 0;
+        const dx = (tgt.x ?? 0) - sx;
+        const dy = (tgt.y ?? 0) - sy;
+        const lenSq = dx * dx + dy * dy;
+        let t = 0;
+        if (lenSq > 0) {
+          t = ((p.x - sx) * dx + (p.y - sy) * dy) / lenSq;
+          t = Math.max(0, Math.min(1, t));
+        }
+        const closestX = sx + dx * t;
+        const closestY = sy + dy * t;
+        const ddx = p.x - closestX;
+        const ddy = p.y - closestY;
+        const distSq = ddx * ddx + ddy * ddy;
+        if (distSq <= bestDistSq) {
+          bestDistSq = distSq;
+          best = link;
+        }
+      }
+      return best;
+    };
+
+    const updateHoverAt = (clientX: number, clientY: number) => {
+      const node = findNodeAt(clientX, clientY);
+      applyHoverNode(node);
+      setCursor(node);
+      if (node) {
+        showTooltip(node.name, clientX, clientY);
+        return;
+      }
+      const link = findLinkAt(clientX, clientY);
+      if (link) {
+        showTooltip(link.label, clientX, clientY);
+      } else {
+        hideTooltip();
+      }
+    };
+
+    let activePointer: {
+      x: number;
+      y: number;
+      pointerId: number;
+      pointerType: string;
+      moved: boolean;
+    } | null = null;
+
     const handlePointerDown = (ev: PointerEvent) => {
+      if (ev.button === 0 && ev.isPrimary) {
+        activePointer = {
+          x: ev.clientX,
+          y: ev.clientY,
+          pointerId: ev.pointerId,
+          pointerType: ev.pointerType,
+          moved: false,
+        };
+      }
       if (ev.pointerType === "mouse") return;
+      clearHover();
       longPressHandledRef.current = false;
       clearTimer();
       longPressStartRef.current = {
@@ -1351,50 +1509,138 @@ export function SourceGraphDiagram({
     };
 
     const handlePointerMove = (ev: PointerEvent) => {
-      const start = longPressStartRef.current;
-      if (!start || start.pointerId !== ev.pointerId) return;
-      const dx = ev.clientX - start.x;
-      const dy = ev.clientY - start.y;
       if (
-        dx * dx + dy * dy >
-        LONG_PRESS_MOVE_TOLERANCE * LONG_PRESS_MOVE_TOLERANCE
+        activePointer &&
+        activePointer.pointerId === ev.pointerId &&
+        ev.pointerType === "mouse" &&
+        ev.buttons === 0
       ) {
-        clearTimer();
-        longPressStartRef.current = null;
-      } else {
-        start.x = ev.clientX;
-        start.y = ev.clientY;
+        activePointer = null;
       }
+      if (activePointer && activePointer.pointerId === ev.pointerId) {
+        const dx = ev.clientX - activePointer.x;
+        const dy = ev.clientY - activePointer.y;
+        if (
+          !activePointer.moved &&
+          dx * dx + dy * dy > CLICK_MOVE_TOLERANCE * CLICK_MOVE_TOLERANCE
+        ) {
+          activePointer.moved = true;
+          if (ev.pointerType === "mouse") clearHover();
+        }
+      }
+
+      const start = longPressStartRef.current;
+      if (start && start.pointerId === ev.pointerId) {
+        const dx = ev.clientX - start.x;
+        const dy = ev.clientY - start.y;
+        if (
+          dx * dx + dy * dy >
+          LONG_PRESS_MOVE_TOLERANCE * LONG_PRESS_MOVE_TOLERANCE
+        ) {
+          clearTimer();
+          longPressStartRef.current = null;
+        } else {
+          start.x = ev.clientX;
+          start.y = ev.clientY;
+        }
+      }
+
+      if (ev.pointerType === "touch") return;
+      if (
+        activePointer &&
+        activePointer.pointerId === ev.pointerId &&
+        activePointer.moved
+      ) {
+        return;
+      }
+      updateHoverAt(ev.clientX, ev.clientY);
     };
 
-    const handlePointerEnd = (ev: PointerEvent) => {
+    const finishPointer = (ev: PointerEvent, allowClick: boolean): void => {
+      const tracked =
+        activePointer && activePointer.pointerId === ev.pointerId
+          ? activePointer
+          : null;
+      if (tracked) activePointer = null;
+
       const start = longPressStartRef.current;
       if (start && start.pointerId === ev.pointerId) {
         clearTimer();
         longPressStartRef.current = null;
       }
-      if (longPressHandledRef.current) {
-        // If force-graph doesn't emit a node click (e.g. node moved), don't
-        // let the flag suppress the next unrelated tap.
-        window.setTimeout(() => {
-          longPressHandledRef.current = false;
-        }, 400);
+      const longPressed = longPressHandledRef.current;
+      longPressHandledRef.current = false;
+
+      if (
+        allowClick &&
+        tracked &&
+        ev.button === 0 &&
+        !tracked.moved &&
+        !longPressed &&
+        !transitionAnimatingRef.current
+      ) {
+        const node = findNodeAt(ev.clientX, ev.clientY);
+        if (node) {
+          const kids = childrenByParentRef.current.get(node.id);
+          if (collapsibleRef.current && kids && kids.length > 0) {
+            toggleExpanded(node.id);
+          }
+        }
       }
+
+      if (
+        allowClick &&
+        (ev.pointerType === "mouse" || ev.pointerType === "pen")
+      ) {
+        updateHoverAt(ev.clientX, ev.clientY);
+      }
+    };
+
+    const handlePointerUp = (ev: PointerEvent) => {
+      finishPointer(ev, true);
+    };
+
+    const handlePointerCancel = (ev: PointerEvent) => {
+      finishPointer(ev, false);
+      clearHover();
+    };
+
+    const handlePointerLeave = () => {
+      clearHover();
+    };
+
+    const handleContextMenu = (ev: MouseEvent) => {
+      ev.preventDefault();
+      const node = findNodeAt(ev.clientX, ev.clientY);
+      if (node) emitNodeDetails(node);
     };
 
     el.addEventListener("pointerdown", handlePointerDown, { passive: true });
     el.addEventListener("pointermove", handlePointerMove, { passive: true });
-    el.addEventListener("pointerup", handlePointerEnd, { passive: true });
-    el.addEventListener("pointercancel", handlePointerEnd, { passive: true });
+    el.addEventListener("pointerup", handlePointerUp, { passive: true });
+    el.addEventListener("pointercancel", handlePointerCancel, {
+      passive: true,
+    });
+    el.addEventListener("pointerleave", handlePointerLeave, {
+      passive: true,
+    });
+    el.addEventListener("contextmenu", handleContextMenu);
 
     return () => {
       clearTimer();
+      activePointer = null;
+      longPressStartRef.current = null;
+      longPressHandledRef.current = false;
+      clearHover();
+      tooltip.remove();
       el.removeEventListener("pointerdown", handlePointerDown);
       el.removeEventListener("pointermove", handlePointerMove);
-      el.removeEventListener("pointerup", handlePointerEnd);
-      el.removeEventListener("pointercancel", handlePointerEnd);
+      el.removeEventListener("pointerup", handlePointerUp);
+      el.removeEventListener("pointercancel", handlePointerCancel);
+      el.removeEventListener("pointerleave", handlePointerLeave);
+      el.removeEventListener("contextmenu", handleContextMenu);
     };
-  }, [emitNodeDetails]);
+  }, [emitNodeDetails, toggleExpanded]);
 
   // ------------------------------------------------------------------
   // Apply visibility filter when searchText / node types / attributes change.
