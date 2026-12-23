@@ -872,7 +872,7 @@ export interface backendInterface {
     }>;
     revokePluginBinding(pluginKey: Principal): Promise<void>;
     saveCallerUserProfile(profile: UserProfile): Promise<void>;
-    savePublishedGraph(publishedGraphId: string, selectedNodeIds: Array<NodeId>): Promise<SaveResult>;
+    savePublishedGraph(publishedGraphId: string, selectedContributionIds: Array<NodeId>): Promise<SaveResult>;
     saveVoxelWorldEdits(name: string, blockEdits: Array<VoxelBlockEdit>, graffitiAdds: Array<VoxelGraffiti>, graffitiRemoves: Array<string>, weightChanges: Array<VoxelWeightChange>, shieldAdds: Array<VoxelShield>, shieldRemoves: Array<string>): Promise<boolean>;
     sendMessage(channelId: string, text: string): Promise<{
         __kind__: "ok";

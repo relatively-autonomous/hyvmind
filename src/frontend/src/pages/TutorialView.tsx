@@ -84,7 +84,7 @@ const STEPS: Step[] = [
   {
     number: 15,
     reverse: false,
-    text: "Go to the Public page to see what others have published. When someone saves your work, you'll earn Trust.",
+    text: "Go to the Public page to see what others have published. When someone saves an extension you added, you'll earn Trust.",
   },
 ];
 

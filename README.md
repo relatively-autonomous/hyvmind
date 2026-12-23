@@ -90,7 +90,7 @@ curation → swarm → location → lawEntity → interpEntity
 
 A node `id` is the `@`-joined name path (`Constitutional Law@Article 21@Right to Life`). Paths are convenient, not unique — live data already contains both `SARFAESI ACT, 2002` and `SARFAESI Act, 2002`. Edges carry weighted labels (highest weight wins on display), attributes are weighted values, and interpretation nodes accumulate graffiti with its own weights.
 
-Publishing writes a `published-<nanos>-<creatorHash>` id and maps the curation to it. Published graphs are **live views** of the canonical store, not copies: every publish, extension, or artwork update bumps a `revision`, and caches key on `(id, revision)`, never on `publishedAt`. Saving someone's published graph copies nodes into your own editor tree, charges Buzz, and credits Trust to the contributors whose nodes were saved. Drafts never leave the editor blob; only published graphs have a read path.
+Publishing writes a `published-<nanos>-<creatorHash>` id and maps the curation to it. Published graphs are **live views** of the canonical store, not copies: every publish, extension, or artwork update bumps a `revision`, and caches key on `(id, revision)`, never on `publishedAt`. Saving someone's published graph copies nodes into your own editor tree and charges Buzz. Trust is credited only to extension creators whose extension contributions are saved; core contributions never earn Trust. Drafts never leave the editor blob; only published graphs have a read path.
 
 ## The app
 
@@ -232,7 +232,7 @@ Additive only: no Candid changes to existing types. Published graphs are live vi
 
 ## Economy
 
-Two ledgers, both integer with fixed decimals. **Buzz** is the currency: publishing spends it, saving someone's graph spends it, and the game pays it out as one-time secrets (`generateBuzzSecret(score)` → `redeemBuzzSecret`) alongside invite codes. **Trust** is what contributors earn when their nodes survive someone else's save — credited by `sqrt(saveCount)` against the Buzz that was paid for those nodes, and surfaced as `authorDetails[].trustScore` in `/api/graphs`.
+Two ledgers, both integer with fixed decimals. **Buzz** is the currency: publishing spends it, saving someone's graph spends it, and the game pays it out as one-time secrets (`generateBuzzSecret(score)` → `redeemBuzzSecret`) alongside invite codes. **Trust** is what extension creators earn when someone saves their extension — credited by `sqrt(saveCount)` against the Buzz that was paid for those extension contributions, and surfaced as `authorDetails[].trustScore` in `/api/graphs`. Core creators do not earn Trust from saves. On xyz, a write that starts from an existing published graph is an extension; a write that creates a new chain up to a new curation is a core publish.
 
 xyz writes charge the same per-node costs to the linked app account — 1.0/2.0/3.0/4.0/5.0 BUZZ for curation/swarm/location/law/interpretation and 0.1 per citation. They are create-only; merges and weight updates remain app-side. Post weight is not mirrored into `/api/weights` in v1.
 

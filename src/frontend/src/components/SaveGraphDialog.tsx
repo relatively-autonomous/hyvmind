@@ -71,9 +71,7 @@ interface ChecklistDialogProps {
   checkedExtensions: Set<number>;
   extNodeIdsByIndex: Map<number, Set<string>>;
   coreNodeIds: Set<string>;
-  allCoreCredited: boolean;
   selectedExtCount: number;
-  canSave: boolean;
   handleToggleExtension: (index: number) => void;
   handleSave: () => void;
   handleOpenChange: (open: boolean) => void;
@@ -98,9 +96,7 @@ function ChecklistDialog({
   checkedExtensions,
   extNodeIdsByIndex,
   coreNodeIds,
-  allCoreCredited,
   selectedExtCount,
-  canSave,
   handleToggleExtension,
   handleSave,
   handleOpenChange,
@@ -179,6 +175,7 @@ function ChecklistDialog({
               Select extensions from{" "}
               <span className="text-foreground">{graphName}</span> to import
               into your Notes workspace. Core contributions are always imported.
+              Trust is credited only when an extension is saved for its creator.
             </DialogDescription>
 
             <div className="space-y-3">
@@ -187,7 +184,6 @@ function ChecklistDialog({
                   <span className="text-xs font-semibold">Core</span>
                   <span className="text-xs text-muted-foreground">
                     auto-imported
-                    {allCoreCredited ? " (already saved)" : ""}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
@@ -282,13 +278,11 @@ function ChecklistDialog({
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="button" onClick={handleSave} disabled={!canSave}>
+              <Button type="button" onClick={handleSave}>
                 Save
                 {extEntries.length > 0
                   ? ` (core${selectedExtCount > 0 ? ` + ${selectedExtCount}` : ""})`
-                  : allCoreCredited
-                    ? " (none)"
-                    : ""}
+                  : ""}
               </Button>
             </DialogFooter>
           </>
@@ -459,11 +453,13 @@ export default function SaveGraphDialog({
     return map;
   }, [extContribsByIndex]);
 
-  const allCoreCredited = useMemo(
-    () =>
-      coreContribs.length > 0 && coreContribs.every((c) => c.alreadyCredited),
-    [coreContribs],
-  );
+  const extContributionIdsByIndex = useMemo(() => {
+    const map = new Map<number, Set<string>>();
+    for (const [idx, contribs] of extContribsByIndex) {
+      map.set(idx, new Set(contribs.map((c) => c.id)));
+    }
+    return map;
+  }, [extContribsByIndex]);
 
   const coreStatLabel = useMemo(
     () => formatStatLabel(meta.nodeCount, meta.edgeCount, meta.attributeCount),
@@ -487,11 +483,6 @@ export default function SaveGraphDialog({
 
   const selectedExtCount = checkedExtensions.size;
 
-  const canSave = useMemo(() => {
-    if (!allCoreCredited) return true;
-    return selectedExtCount > 0;
-  }, [allCoreCredited, selectedExtCount]);
-
   const handleToggleExtension = useCallback((index: number) => {
     setCheckedExtensions((prev) => {
       const next = new Set(prev);
@@ -508,6 +499,7 @@ export default function SaveGraphDialog({
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     try {
       const selectedNodeIds = new Set(coreNodeIds);
+      const selectedContributionIds = new Set<string>();
       for (const extIdx of checkedExtensions) {
         const extIds = extNodeIdsByIndex.get(extIdx);
         if (extIds) {
@@ -515,10 +507,16 @@ export default function SaveGraphDialog({
             selectedNodeIds.add(nodeId);
           }
         }
+        const extContributionIds = extContributionIdsByIndex.get(extIdx);
+        if (extContributionIds) {
+          for (const contributionId of extContributionIds) {
+            selectedContributionIds.add(contributionId);
+          }
+        }
       }
       const result = await savePublishedGraph.mutateAsync({
         publishedGraphId: graphId,
-        selectedContributionIds: Array.from(selectedNodeIds),
+        selectedContributionIds: Array.from(selectedContributionIds),
       });
       if ("ok" in result) {
         const { nodes, rootIds: importRootIds } = graphDataToEditorNodes(
@@ -550,7 +548,7 @@ export default function SaveGraphDialog({
         );
         setResultData({ noNewTrust: result.noNewTrust.reason });
         setAlertMode("result");
-        toast.success("Graph re-saved to Notes!");
+        toast.success("Graph saved to Notes!");
       } else {
         setAlertMode(null);
         toast.error(result.err ?? "Failed to save graph");
@@ -596,9 +594,7 @@ export default function SaveGraphDialog({
       checkedExtensions={checkedExtensions}
       extNodeIdsByIndex={extNodeIdsByIndex}
       coreNodeIds={coreNodeIds}
-      allCoreCredited={allCoreCredited}
       selectedExtCount={selectedExtCount}
-      canSave={canSave}
       handleToggleExtension={handleToggleExtension}
       handleSave={handleSave}
       handleOpenChange={handleOpenChange}

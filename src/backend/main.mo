@@ -1081,6 +1081,16 @@ actor {
     id
   };
 
+  func contributionExtensionIndex(id : Text) : ?Nat {
+    if (not id.startsWith(#text "e")) { return null };
+    let parts = id.split(#char ':').toArray();
+    if (parts.size() == 0) { return null };
+    switch (parts[0].stripStart(#text "e")) {
+      case (?s) { Nat.fromText(s) };
+      case (null) { null };
+    };
+  };
+
   func migrateGraphContributions(graphId : Text) {
     switch (publishedNodeContributions.get(graphId)) {
       case (null) {};
@@ -1111,9 +1121,9 @@ actor {
     };
   };
 
-  public shared (msg) func savePublishedGraph(publishedGraphId : Text, selectedNodeIds : [NodeId]) : async SaveResult {
+  public shared (msg) func savePublishedGraph(publishedGraphId : Text, selectedContributionIds : [NodeId]) : async SaveResult {
     Debug.print("[savePublishedGraph] publishedGraphId = " # publishedGraphId);
-    Debug.print("[savePublishedGraph] selectedNodeIds count = " # debug_show (selectedNodeIds.size()));
+    Debug.print("[savePublishedGraph] selectedContributionIds count = " # debug_show (selectedContributionIds.size()));
     switch (publishedSourceGraphs.get(publishedGraphId)) {
       case (null) { return #err("Graph not found") };
       case (?_) {};
@@ -1129,12 +1139,12 @@ actor {
       case (?e) { e };
     };
 
-    // Filter to selected nodes
+    // Filter to selected contributions, and only extension contributions earn Trust.
     let selectedSet = Set.empty<NodeId>();
-    for (nid in selectedNodeIds.vals()) { selectedSet.add(nid) };
+    for (cid in selectedContributionIds.values()) { selectedSet.add(cid) };
     let filtered = List.empty<ContributionEntry>();
-    for (e in entries.vals()) {
-      if (selectedSet.contains(e.nodeId)) { filtered.add(e) };
+    for (e in entries.values()) {
+      if (selectedSet.contains(e.id) and contributionExtensionIndex(e.id) != null) { filtered.add(e) };
     };
 
     // Get already-credited contribution IDs for this caller
@@ -1166,6 +1176,9 @@ actor {
       if (hasSelfFiltered) {
         return #selfAuthor({ message = "Can't save. You're the author." });
       } else {
+        if (filtered.size() == 0) {
+          return #noNewTrust({ reason = "Core imports don't earn Trust; save an extension to credit its creator." });
+        };
         return #noNewTrust({ reason = "No new Trust generated" });
       };
     };
@@ -1281,20 +1294,6 @@ actor {
     switch (graphContributionList.get(publishedGraphId)) {
       case (null) { [] };
       case (?entries) {
-        func parsePhase(id : Text) : (Bool, ?Nat) {
-          if (not id.startsWith(#text "e")) { return (false, null) };
-          let parts = id.split(#char ':').toArray();
-          if (parts.size() == 0) { return (false, null) };
-          switch (parts[0].stripStart(#text "e")) {
-            case (?s) {
-              switch (Nat.fromText(s)) {
-                case (?n) { (true, ?n) };
-                case (null) { (false, null) };
-              };
-            };
-            case (null) { (false, null) };
-          };
-        };
         let creditedSet = switch (userContributionCredits.get(publishedGraphId)) {
           case (null) { Set.empty<Text>() };
           case (?userMap) {
@@ -1306,8 +1305,9 @@ actor {
         };
         Array.tabulate(entries.size(), func (i : Nat) : ContributionView {
           let e = entries[i];
-          let (isExt, extIdx) = parsePhase(e.id);
-          { id = e.id; nodeId = e.nodeId; description = e.description; payer = e.payer; buzzAmount = e.buzzAmount; alreadyCredited = creditedSet.contains(e.id); isFromExtension = isExt; extensionIndex = extIdx }
+          let extIdx = contributionExtensionIndex(e.id);
+          let isExt = extIdx != null;
+          { id = e.id; nodeId = e.nodeId; description = e.description; payer = e.payer; buzzAmount = e.buzzAmount; alreadyCredited = isExt and creditedSet.contains(e.id); isFromExtension = isExt; extensionIndex = extIdx }
         })
       };
     };
@@ -2653,10 +2653,12 @@ actor {
     };
     let creatorName = xyzNameOrPrincipal(writerApp);
 
+    var xyzExtensionIndex : ?Nat = null;
     switch (resolved.publishedGraphId) {
       case (?existingPid) {
         switch (publishedSourceGraphs.get(existingPid)) {
           case (?meta) {
+            xyzExtensionIndex := ?meta.extensionLog.size();
             let entry : ExtensionEntry = {
               extendedAt = now;
               extendedBy = writerApp;
@@ -2734,9 +2736,13 @@ actor {
 
     let contributions = List.empty<ContributionEntry>();
     var contribIndex = 0;
+    let contribPrefix = switch (xyzExtensionIndex) {
+      case (?extIdx) { "e" # extIdx.toText() # ":x:" # writeId # ":" };
+      case (null) { "x:" # writeId # ":" };
+    };
     for (node in resolved.newNodes.values()) {
       contributions.add({
-        id = "x:" # writeId # ":" # contribIndex.toText();
+        id = contribPrefix # contribIndex.toText();
         nodeId = node.nodeId;
         payer = writerApp;
         buzzAmount = node.cost;
@@ -2745,7 +2751,7 @@ actor {
       contribIndex += 1;
     };
     contributions.add({
-      id = "x:" # writeId # ":" # contribIndex.toText();
+      id = contribPrefix # contribIndex.toText();
       nodeId = interp.nodeId;
       payer = writerApp;
       buzzAmount = 50;
@@ -3841,6 +3847,76 @@ actor {
     count
   };
 
+  // Per-call lookup indexes for existing graph nodes. These avoid O(N^2)
+  // scans when publishing against a large existing graph.
+  func addChildIndex(
+    index : Map.Map<Text, Map.Map<Text, NodeId>>,
+    parentId : Text,
+    name : Text,
+    id : NodeId
+  ) {
+    let inner = switch (index.get(parentId)) {
+      case (?m) { m };
+      case (null) {
+        let m = Map.empty<Text, NodeId>();
+        index.add(parentId, m);
+        m;
+      };
+    };
+    inner.add(name, id);
+  };
+
+  func findChildIndex(
+    index : Map.Map<Text, Map.Map<Text, NodeId>>,
+    parentId : Text,
+    name : Text
+  ) : ?NodeId {
+    switch (index.get(parentId)) {
+      case (null) { null };
+      case (?m) { m.get(name) };
+    };
+  };
+
+  func buildCurationNameIndex() : Map.Map<Text, NodeId> {
+    let index = Map.empty<Text, NodeId>();
+    for ((id, curation) in curationMap.entries()) {
+      index.add(curation.name, id);
+    };
+    index;
+  };
+
+  func buildSwarmIndex() : Map.Map<Text, Map.Map<Text, NodeId>> {
+    let index = Map.empty<Text, Map.Map<Text, NodeId>>();
+    for ((id, swarm) in swarmMap.entries()) {
+      addChildIndex(index, swarm.parentCurationId, swarm.name, id);
+    };
+    index;
+  };
+
+  func buildLocationIndex() : Map.Map<Text, Map.Map<Text, NodeId>> {
+    let index = Map.empty<Text, Map.Map<Text, NodeId>>();
+    for ((id, location) in locationMap.entries()) {
+      addChildIndex(index, location.parentSwarmId, location.title, id);
+    };
+    index;
+  };
+
+  func buildLawTokenIndex() : Map.Map<Text, Map.Map<Text, NodeId>> {
+    let index = Map.empty<Text, Map.Map<Text, NodeId>>();
+    for ((id, lawToken) in lawTokenMap.entries()) {
+      addChildIndex(index, lawToken.parentLocationId, lawToken.tokenLabel, id);
+    };
+    index;
+  };
+
+  func buildInterpTokenIndex() : Map.Map<Text, Map.Map<Text, NodeId>> {
+    let index = Map.empty<Text, Map.Map<Text, NodeId>>();
+    for ((id, interp) in interpretationTokenMap.entries()) {
+      addChildIndex(index, interp.parentLawTokenId, interp.title, id);
+    };
+    index;
+  };
+
   func previewLogic(
     caller : Principal,
     input : PublishSourceGraphInput,
@@ -3865,14 +3941,7 @@ actor {
     let (isExtension, publishedGraphId) = detectExtension(
       input, curationMap, curationToPublishedGraphId, publishedSourceGraphs
     );
-    switch (publishedGraphId) {
-      case (?pid) {
-        Debug.print("Preview: Extension detected - publishedGraphId = " # pid);
-      };
-      case (null) {
-        Debug.print("Preview: No extension detected (first publish)");
-      };
-    };
+    ignore isExtension;
 
     // Build name -> NodeId from existingMappings
     let nameToId = Map.empty<Text, NodeId>();
@@ -3891,6 +3960,14 @@ actor {
       nodeInputMap.add(node.name, node);
     };
 
+    // Build lookup indexes once so each input node is matched in O(log N)
+    // instead of scanning the whole existing collections.
+    let curationIndex = buildCurationNameIndex();
+    let swarmIndex = buildSwarmIndex();
+    let locationIndex = buildLocationIndex();
+    let lawTokenIndex = buildLawTokenIndex();
+    let interpTokenIndex = buildInterpTokenIndex();
+
     // Separate nodes by type
     let curationNodes = input.nodes.filter(func(n : SourceGraphNodeInput) : Bool { n.nodeType == "curation" });
     let swarmNodes = input.nodes.filter(func(n : SourceGraphNodeInput) : Bool { n.nodeType == "swarm" });
@@ -3901,13 +3978,10 @@ actor {
     // ── Process curations ────────────────────────────────────────────────────
     for (node in curationNodes.values()) {
       let fullPath = buildFullPath(null, node.name);
-      var foundId : ?NodeId = null;
-      var foundCuration : ?Curation = null;
-      for ((id, curation) in curationMap.entries()) {
-        if (curation.name == node.name) {
-          foundId := ?id;
-          foundCuration := ?curation;
-        };
+      let foundId = curationIndex.get(node.name);
+      let foundCuration = switch (foundId) {
+        case (?id) { curationMap.get(id) };
+        case (null) { null };
       };
       switch (foundId) {
         case (?existingId) {
@@ -3921,24 +3995,17 @@ actor {
             };
             case (null) {};
           };
-          let changes = switch (foundCuration) {
-            case (?c) { computeAttributeChanges(c.customAttributes, node.attributes) };
-            case (null) { [] };
-          };
           switch (publishedGraphId) {
             case (?pid) {
               let belongs = belongsToPublishedGraph(existingId, pid);
-              Debug.print("Preview: Node " # node.name # " (curation) belongsToPublishedGraph = " # belongs.toText());
               if (belongs) {
+                let existingAttrs = switch (foundCuration) { case (?c) { c.customAttributes }; case (null) { [] } };
                 let existingSrcs = switch (foundCuration) { case (?c) { c.sources }; case (null) { [] } };
                 let hasSrcChanges = hasSourceChanges(existingSrcs, node.sources);
-                let hasChanges = hasActualChanges(
-                  switch (foundCuration) { case (?c) { c.customAttributes }; case (null) { [] } },
-                  node.attributes
-                ) or hasSrcChanges;
-                let srcChanges = if (hasSrcChanges) { computeNewSources(existingSrcs, node.sources) } else { [] };
-                Debug.print("Preview: Node " # node.name # " hasActualChanges = " # hasChanges.toText());
+                let hasChanges = hasActualChanges(existingAttrs, node.attributes) or hasSrcChanges;
                 if (hasChanges) {
+                  let changes = computeAttributeChanges(existingAttrs, node.attributes);
+                  let srcChanges = if (hasSrcChanges) { computeNewSources(existingSrcs, node.sources) } else { [] };
                   nodeOps.add({
                     nodeType = "curation";
                     localName = node.name;
@@ -3949,7 +4016,7 @@ actor {
                     sourceChanges = srcChanges;
                   });
                   nodesToUpdate += 1;
-                  attributesAdded += countNewAttributes(switch (foundCuration) { case (?c) { c.customAttributes }; case (null) { [] } }, node.attributes);
+                  attributesAdded += countNewAttributes(existingAttrs, node.attributes);
                   sourcesAdded += countNewSources(existingSrcs, node.sources);
                 };
                 // If no changes: skip entirely (no op, no count)
@@ -4030,13 +4097,10 @@ actor {
         case (null) { "" };
         case (?pid) { pid };
       };
-      var foundId : ?NodeId = null;
-      var foundSwarm : ?Swarm = null;
-      for ((id, swarm) in swarmMap.entries()) {
-        if (swarm.name == node.name and swarm.parentCurationId == parentId) {
-          foundId := ?id;
-          foundSwarm := ?swarm;
-        };
+      let foundId = findChildIndex(swarmIndex, parentId, node.name);
+      let foundSwarm = switch (foundId) {
+        case (?id) { swarmMap.get(id) };
+        case (null) { null };
       };
       switch (foundId) {
         case (?existingId) {
@@ -4051,24 +4115,17 @@ actor {
             case (null) {};
           };
           nodeInputMap.add(fullPath, node);
-          let changes = switch (foundSwarm) {
-            case (?s) { computeAttributeChanges(s.customAttributes, node.attributes) };
-            case (null) { [] };
-          };
           switch (publishedGraphId) {
             case (?pid) {
               let belongs = belongsToPublishedGraph(existingId, pid);
-              Debug.print("Preview: Node " # node.name # " (swarm) belongsToPublishedGraph = " # belongs.toText());
               if (belongs) {
+                let existingAttrs = switch (foundSwarm) { case (?s) { s.customAttributes }; case (null) { [] } };
                 let existingSrcs = switch (foundSwarm) { case (?s) { s.sources }; case (null) { [] } };
                 let hasSrcChanges = hasSourceChanges(existingSrcs, node.sources);
-                let hasChanges = hasActualChanges(
-                  switch (foundSwarm) { case (?s) { s.customAttributes }; case (null) { [] } },
-                  node.attributes
-                ) or hasSrcChanges;
-                let srcChanges = if (hasSrcChanges) { computeNewSources(existingSrcs, node.sources) } else { [] };
-                Debug.print("Preview: Node " # node.name # " hasActualChanges = " # hasChanges.toText());
+                let hasChanges = hasActualChanges(existingAttrs, node.attributes) or hasSrcChanges;
                 if (hasChanges) {
+                  let changes = computeAttributeChanges(existingAttrs, node.attributes);
+                  let srcChanges = if (hasSrcChanges) { computeNewSources(existingSrcs, node.sources) } else { [] };
                   nodeOps.add({
                     nodeType = "swarm";
                     localName = node.name;
@@ -4079,7 +4136,7 @@ actor {
                     sourceChanges = srcChanges;
                   });
                   nodesToUpdate += 1;
-                  attributesAdded += countNewAttributes(switch (foundSwarm) { case (?s) { s.customAttributes }; case (null) { [] } }, node.attributes);
+                  attributesAdded += countNewAttributes(existingAttrs, node.attributes);
                   sourcesAdded += countNewSources(existingSrcs, node.sources);
                 };
               } else {
@@ -4158,13 +4215,10 @@ actor {
         case (null) { "" };
         case (?pid) { pid };
       };
-      var foundId : ?NodeId = null;
-      var foundLocation : ?Location = null;
-      for ((id, location) in locationMap.entries()) {
-        if (location.title == node.name and location.parentSwarmId == parentId) {
-          foundId := ?id;
-          foundLocation := ?location;
-        };
+      let foundId = findChildIndex(locationIndex, parentId, node.name);
+      let foundLocation = switch (foundId) {
+        case (?id) { locationMap.get(id) };
+        case (null) { null };
       };
       switch (foundId) {
         case (?existingId) {
@@ -4179,24 +4233,17 @@ actor {
             case (null) {};
           };
           nodeInputMap.add(fullPath, node);
-          let changes = switch (foundLocation) {
-            case (?l) { computeAttributeChanges(l.customAttributes, node.attributes) };
-            case (null) { [] };
-          };
           switch (publishedGraphId) {
             case (?pid) {
               let belongs = belongsToPublishedGraph(existingId, pid);
-              Debug.print("Preview: Node " # node.name # " (location) belongsToPublishedGraph = " # belongs.toText());
               if (belongs) {
+                let existingAttrs = switch (foundLocation) { case (?l) { l.customAttributes }; case (null) { [] } };
                 let existingSrcs = switch (foundLocation) { case (?l) { l.sources }; case (null) { [] } };
                 let hasSrcChanges = hasSourceChanges(existingSrcs, node.sources);
-                let hasChanges = hasActualChanges(
-                  switch (foundLocation) { case (?l) { l.customAttributes }; case (null) { [] } },
-                  node.attributes
-                ) or hasSrcChanges;
-                let srcChanges = if (hasSrcChanges) { computeNewSources(existingSrcs, node.sources) } else { [] };
-                Debug.print("Preview: Node " # node.name # " hasActualChanges = " # hasChanges.toText());
+                let hasChanges = hasActualChanges(existingAttrs, node.attributes) or hasSrcChanges;
                 if (hasChanges) {
+                  let changes = computeAttributeChanges(existingAttrs, node.attributes);
+                  let srcChanges = if (hasSrcChanges) { computeNewSources(existingSrcs, node.sources) } else { [] };
                   nodeOps.add({
                     nodeType = "location";
                     localName = node.name;
@@ -4207,7 +4254,7 @@ actor {
                     sourceChanges = srcChanges;
                   });
                   nodesToUpdate += 1;
-                  attributesAdded += countNewAttributes(switch (foundLocation) { case (?l) { l.customAttributes }; case (null) { [] } }, node.attributes);
+                  attributesAdded += countNewAttributes(existingAttrs, node.attributes);
                   sourcesAdded += countNewSources(existingSrcs, node.sources);
                 };
               } else {
@@ -4286,13 +4333,10 @@ actor {
         case (null) { "" };
         case (?pid) { pid };
       };
-      var foundId : ?NodeId = null;
-      var foundLawToken : ?LawToken = null;
-      for ((id, lt) in lawTokenMap.entries()) {
-        if (lt.tokenLabel == node.name and lt.parentLocationId == parentId) {
-          foundId := ?id;
-          foundLawToken := ?lt;
-        };
+      let foundId = findChildIndex(lawTokenIndex, parentId, node.name);
+      let foundLawToken = switch (foundId) {
+        case (?id) { lawTokenMap.get(id) };
+        case (null) { null };
       };
       switch (foundId) {
         case (?existingId) {
@@ -4307,24 +4351,17 @@ actor {
             case (null) {};
           };
           nodeInputMap.add(fullPath, node);
-          let changes = switch (foundLawToken) {
-            case (?lt) { computeAttributeChanges(lt.customAttributes, node.attributes) };
-            case (null) { [] };
-          };
           switch (publishedGraphId) {
             case (?pid) {
               let belongs = belongsToPublishedGraph(existingId, pid);
-              Debug.print("Preview: Node " # node.name # " (lawEntity) belongsToPublishedGraph = " # belongs.toText());
               if (belongs) {
+                let existingAttrs = switch (foundLawToken) { case (?lt) { lt.customAttributes }; case (null) { [] } };
                 let existingSrcs = switch (foundLawToken) { case (?lt) { lt.sources }; case (null) { [] } };
                 let hasSrcChanges = hasSourceChanges(existingSrcs, node.sources);
-                let hasChanges = hasActualChanges(
-                  switch (foundLawToken) { case (?lt) { lt.customAttributes }; case (null) { [] } },
-                  node.attributes
-                ) or hasSrcChanges;
-                let srcChanges = if (hasSrcChanges) { computeNewSources(existingSrcs, node.sources) } else { [] };
-                Debug.print("Preview: Node " # node.name # " hasActualChanges = " # hasChanges.toText());
+                let hasChanges = hasActualChanges(existingAttrs, node.attributes) or hasSrcChanges;
                 if (hasChanges) {
+                  let changes = computeAttributeChanges(existingAttrs, node.attributes);
+                  let srcChanges = if (hasSrcChanges) { computeNewSources(existingSrcs, node.sources) } else { [] };
                   nodeOps.add({
                     nodeType = "lawEntity";
                     localName = node.name;
@@ -4335,7 +4372,7 @@ actor {
                     sourceChanges = srcChanges;
                   });
                   nodesToUpdate += 1;
-                  attributesAdded += countNewAttributes(switch (foundLawToken) { case (?lt) { lt.customAttributes }; case (null) { [] } }, node.attributes);
+                  attributesAdded += countNewAttributes(existingAttrs, node.attributes);
                   sourcesAdded += countNewSources(existingSrcs, node.sources);
                 };
               } else {
@@ -4414,13 +4451,10 @@ actor {
         case (null) { "" };
         case (?pid) { pid };
       };
-      var foundId : ?NodeId = null;
-      var foundIt : ?InterpretationToken = null;
-      for ((id, it) in interpretationTokenMap.entries()) {
-        if (it.title == node.name and it.parentLawTokenId == parentId) {
-          foundId := ?id;
-          foundIt := ?it;
-        };
+      let foundId = findChildIndex(interpTokenIndex, parentId, node.name);
+      let foundIt = switch (foundId) {
+        case (?id) { interpretationTokenMap.get(id) };
+        case (null) { null };
       };
       switch (foundId) {
         case (?existingId) {
@@ -4435,24 +4469,17 @@ actor {
             case (null) {};
           };
           nodeInputMap.add(fullPath, node);
-          let changes = switch (foundIt) {
-            case (?it) { computeAttributeChanges(it.customAttributes, node.attributes) };
-            case (null) { [] };
-          };
           switch (publishedGraphId) {
             case (?pid) {
               let belongs = belongsToPublishedGraph(existingId, pid);
-              Debug.print("Preview: Node " # node.name # " (interpEntity) belongsToPublishedGraph = " # belongs.toText());
               if (belongs) {
+                let existingAttrs = switch (foundIt) { case (?it) { it.customAttributes }; case (null) { [] } };
                 let existingSrcs = switch (foundIt) { case (?it) { it.sources }; case (null) { [] } };
                 let hasSrcChanges = hasSourceChanges(existingSrcs, node.sources);
-                let hasChanges = hasActualChanges(
-                  switch (foundIt) { case (?it) { it.customAttributes }; case (null) { [] } },
-                  node.attributes
-                ) or hasSrcChanges;
-                let srcChanges = if (hasSrcChanges) { computeNewSources(existingSrcs, node.sources) } else { [] };
-                Debug.print("Preview: Node " # node.name # " hasActualChanges = " # hasChanges.toText());
+                let hasChanges = hasActualChanges(existingAttrs, node.attributes) or hasSrcChanges;
                 if (hasChanges) {
+                  let changes = computeAttributeChanges(existingAttrs, node.attributes);
+                  let srcChanges = if (hasSrcChanges) { computeNewSources(existingSrcs, node.sources) } else { [] };
                   nodeOps.add({
                     nodeType = "interpEntity";
                     localName = node.name;
@@ -4463,7 +4490,7 @@ actor {
                     sourceChanges = srcChanges;
                   });
                   nodesToUpdate += 1;
-                  attributesAdded += countNewAttributes(switch (foundIt) { case (?it) { it.customAttributes }; case (null) { [] } }, node.attributes);
+                  attributesAdded += countNewAttributes(existingAttrs, node.attributes);
                   sourcesAdded += countNewSources(existingSrcs, node.sources);
                 };
               } else {
@@ -4571,8 +4598,6 @@ actor {
                 case (?pid) {
                   let srcBelongs = belongsToPublishedGraph(sourceId, pid);
                   let tgtBelongs = belongsToPublishedGraph(targetId, pid);
-                  let bothBelong = srcBelongs and tgtBelongs;
-                  Debug.print("Preview: Edge " # edge.sourceName # " -> " # edge.targetName # " belongsToPublishedGraph = " # bothBelong.toText());
                   if (srcBelongs and tgtBelongs) {
                     // Edge already exists in the published graph with same source+target
                     // and edges have no meaningful labels — nothing to update, skip
@@ -4641,9 +4666,6 @@ actor {
         buzzCost = 0;
       };
     };
-
-    // ── Final debug log ──────────────────────────────────────────────────────
-    Debug.print("Preview: Final counts - nodesToCreate: " # nodesToCreate.toText() # ", nodesToUpdate: " # nodesToUpdate.toText() # ", edgesToCreate: " # edgesToCreate.toText() # ", edgesToUpdate: " # edgesToUpdate.toText());
 
     // ── Compute Buzz cost ────────────────────────────────────────────────────
     let buzzCost : Int = curationsToCreate * 10
@@ -4749,11 +4771,18 @@ actor {
     // Track simple name -> full path for scope-aware edge resolution
     let simpleToFullPath = Map.empty<Text, Text>();
 
+    // Per-call lookup indexes for existing nodes (kept in sync with staging).
+    let curationIndex = buildCurationNameIndex();
+    let swarmIndex = buildSwarmIndex();
+    let locationIndex = buildLocationIndex();
+    let lawTokenIndex = buildLawTokenIndex();
+    let interpTokenIndex = buildInterpTokenIndex();
+
     // ── Early extension detection (before node processing) ──────────────────────
     var earlyPublishedId : ?Text = null;
     label extDetect for (node in input.nodes.filter(func(n : SourceGraphNodeInput) : Bool { n.nodeType == "curation" }).values()) {
-      for ((cid, existingCuration) in curationMap.entries()) {
-        if (existingCuration.name == node.name) {
+      switch (curationIndex.get(node.name)) {
+        case (?cid) {
           switch (curationToPublishedGraphId.get(cid)) {
             case (?pid) {
               earlyPublishedId := ?pid;
@@ -4762,6 +4791,7 @@ actor {
             case (null) {};
           };
         };
+        case (null) {};
       };
     };
 
@@ -4828,13 +4858,15 @@ actor {
     // Process curations
     for (node in curationNodes.values()) {
       let fullPath = buildFullPath(null, node.name);
-      var foundId : ?NodeId = null;
-      var foundCuration : ?Curation = null;
-      for ((id, curation) in curationMap.entries()) {
-        if (curation.name == node.name) {
-          foundId := ?id;
-          foundCuration := ?curation;
+      let foundId = curationIndex.get(node.name);
+      let foundCuration = switch (foundId) {
+        case (?id) {
+          switch (stagingCurations.get(id)) {
+            case (?c) { ?c };
+            case (null) { curationMap.get(id) };
+          };
         };
+        case (null) { null };
       };
       switch (foundId) {
         case (?existingId) {
@@ -4903,6 +4935,7 @@ actor {
             timestamps = { createdAt = Time.now(); };
           };
           stagingCurations.add(newId, newCuration);
+          curationIndex.add(node.name, newId);
           nameToId.add(node.name, newId);
           nameToId.add(fullPath, newId);
           simpleToFullPath.add(node.name, fullPath);
@@ -4951,37 +4984,35 @@ actor {
         case (?pid) { pid };
       };
 
-      // Look in both real map and staging
-      var foundId : ?NodeId = null;
-      var foundSwarm : ?Swarm = null;
-      for ((id, swarm) in swarmMap.entries()) {
-        if (swarm.name == node.name and swarm.parentCurationId == parentCurationId) {
-          foundId := ?id;
-          foundSwarm := ?swarm;
-        };
-      };
-      if (foundId == null) {
-        for ((id, swarm) in stagingSwarms.entries()) {
-          if (swarm.name == node.name and swarm.parentCurationId == parentCurationId) {
-            foundId := ?id;
-            foundSwarm := ?swarm;
+      let foundId = findChildIndex(swarmIndex, parentCurationId, node.name);
+      let foundSwarm = switch (foundId) {
+        case (?id) {
+          switch (stagingSwarms.get(id)) {
+            case (?s) { ?s };
+            case (null) { swarmMap.get(id) };
           };
         };
+        case (null) { null };
       };
 
       switch (foundId) {
         case (?existingId) {
-          let mergedAttrs = switch (foundSwarm) {
-            case (?s) { mergeWeightedAttributes(s.customAttributes, node.attributes) };
-            case (null) { attributesToWeighted(node.attributes) };
-          };
-          let updatedSwarm = switch (foundSwarm) {
-            case (?s) { { s with customAttributes = mergedAttrs; sources = mergeSources(s.sources, node.sources) } };
-            case (null) {
-              return #error({ message = "Swarm disappeared during staging"; failedAt = ?{ nodeType = "swarm"; name = node.name } });
+          let swarmExistingAttrs = switch (foundSwarm) { case (?s) { s.customAttributes }; case (null) { [] } };
+          let swarmExistingSources = switch (foundSwarm) { case (?s) { s.sources }; case (null) { [] } };
+          let swarmChanged = hasActualChanges(swarmExistingAttrs, node.attributes) or hasSourceChanges(swarmExistingSources, node.sources);
+          if (swarmChanged) {
+            let mergedAttrs = switch (foundSwarm) {
+              case (?s) { mergeWeightedAttributes(s.customAttributes, node.attributes) };
+              case (null) { attributesToWeighted(node.attributes) };
             };
+            let updatedSwarm = switch (foundSwarm) {
+              case (?s) { { s with customAttributes = mergedAttrs; sources = mergeSources(s.sources, node.sources) } };
+              case (null) {
+                return #error({ message = "Swarm disappeared during staging"; failedAt = ?{ nodeType = "swarm"; name = node.name } });
+              };
+            };
+            stagingSwarms.add(existingId, updatedSwarm);
           };
-          stagingSwarms.add(existingId, updatedSwarm);
           nameToId.add(node.name, existingId);
           nameToId.add(fullPath, existingId);
           simpleToFullPath.add(node.name, fullPath);
@@ -4995,16 +5026,14 @@ actor {
           nodeInputMap.add(fullPath, node);
           let mappingKey = switch (node.id) { case (?id) { id }; case (null) { node.name } };
           nodeMappings.add((mappingKey, existingId));
-          let swarmExistingAttrs = switch (foundSwarm) { case (?s) { s.customAttributes }; case (null) { [] } };
-          let swarmExistingSources = switch (foundSwarm) { case (?s) { s.sources }; case (null) { [] } };
           switch (earlyPublishedId) {
             case (?pid) {
               if (belongsToPublishedGraph(existingId, pid)) {
                 nodesToUpdate += 1;
-                let newSwarmAttrs = countNewAttributes(swarmExistingAttrs, node.attributes);
-                let newSwarmSrcs = countNewSources(swarmExistingSources, node.sources);
-                attributesAdded += newSwarmAttrs;
-                sourcesAdded += newSwarmSrcs;
+                if (swarmChanged) {
+                  attributesAdded += countNewAttributes(swarmExistingAttrs, node.attributes);
+                  sourcesAdded += countNewSources(swarmExistingSources, node.sources);
+                };
               } else {
                 nodesToCreate += 1;
                 let swarmAttrCount = countRawAttributes(node.attributes);
@@ -5040,6 +5069,7 @@ actor {
             forkPrincipal = null;
           };
           stagingSwarms.add(newId, newSwarm);
+          addChildIndex(swarmIndex, parentCurationId, node.name, newId);
           nameToId.add(node.name, newId);
           nameToId.add(fullPath, newId);
           simpleToFullPath.add(node.name, fullPath);
@@ -5089,28 +5119,35 @@ actor {
         case (?pid) { pid };
       };
 
-      var foundId : ?NodeId = null;
-      var foundLocation : ?Location = null;
-      for ((id, location) in locationMap.entries()) {
-        if (location.title == node.name and location.parentSwarmId == parentSwarmId) {
-          foundId := ?id;
-          foundLocation := ?location;
+      let foundId = findChildIndex(locationIndex, parentSwarmId, node.name);
+      let foundLocation = switch (foundId) {
+        case (?id) {
+          switch (stagingLocations.get(id)) {
+            case (?l) { ?l };
+            case (null) { locationMap.get(id) };
+          };
         };
+        case (null) { null };
       };
 
       switch (foundId) {
         case (?existingId) {
-          let mergedAttrs = switch (foundLocation) {
-            case (?l) { mergeWeightedAttributes(l.customAttributes, node.attributes) };
-            case (null) { attributesToWeighted(node.attributes) };
-          };
-          let updatedLocation = switch (foundLocation) {
-            case (?l) { { l with customAttributes = mergedAttrs; sources = mergeSources(l.sources, node.sources) } };
-            case (null) {
-              return #error({ message = "Location disappeared during staging"; failedAt = ?{ nodeType = "location"; name = node.name } });
+          let locExistingAttrs = switch (foundLocation) { case (?l) { l.customAttributes }; case (null) { [] } };
+          let locExistingSources = switch (foundLocation) { case (?l) { l.sources }; case (null) { [] } };
+          let locChanged = hasActualChanges(locExistingAttrs, node.attributes) or hasSourceChanges(locExistingSources, node.sources);
+          if (locChanged) {
+            let mergedAttrs = switch (foundLocation) {
+              case (?l) { mergeWeightedAttributes(l.customAttributes, node.attributes) };
+              case (null) { attributesToWeighted(node.attributes) };
             };
+            let updatedLocation = switch (foundLocation) {
+              case (?l) { { l with customAttributes = mergedAttrs; sources = mergeSources(l.sources, node.sources) } };
+              case (null) {
+                return #error({ message = "Location disappeared during staging"; failedAt = ?{ nodeType = "location"; name = node.name } });
+              };
+            };
+            stagingLocations.add(existingId, updatedLocation);
           };
-          stagingLocations.add(existingId, updatedLocation);
           nameToId.add(node.name, existingId);
           nameToId.add(fullPath, existingId);
           simpleToFullPath.add(node.name, fullPath);
@@ -5124,16 +5161,14 @@ actor {
           nodeInputMap.add(fullPath, node);
           let mappingKey = switch (node.id) { case (?id) { id }; case (null) { node.name } };
           nodeMappings.add((mappingKey, existingId));
-          let locExistingAttrs = switch (foundLocation) { case (?l) { l.customAttributes }; case (null) { [] } };
-          let locExistingSources = switch (foundLocation) { case (?l) { l.sources }; case (null) { [] } };
           switch (earlyPublishedId) {
             case (?pid) {
               if (belongsToPublishedGraph(existingId, pid)) {
                 nodesToUpdate += 1;
-                let newLocAttrs = countNewAttributes(locExistingAttrs, node.attributes);
-                let newLocSrcs = countNewSources(locExistingSources, node.sources);
-                attributesAdded += newLocAttrs;
-                sourcesAdded += newLocSrcs;
+                if (locChanged) {
+                  attributesAdded += countNewAttributes(locExistingAttrs, node.attributes);
+                  sourcesAdded += countNewSources(locExistingSources, node.sources);
+                };
               } else {
                 nodesToCreate += 1;
                 let locAttrCount = countRawAttributes(node.attributes);
@@ -5165,6 +5200,7 @@ actor {
             timestamps = { createdAt = Time.now(); };
           };
           stagingLocations.add(newId, newLocation);
+          addChildIndex(locationIndex, parentSwarmId, node.name, newId);
           nameToId.add(node.name, newId);
           nameToId.add(fullPath, newId);
           simpleToFullPath.add(node.name, fullPath);
@@ -5214,28 +5250,35 @@ actor {
         case (?pid) { pid };
       };
 
-      var foundId : ?NodeId = null;
-      var foundLawToken : ?LawToken = null;
-      for ((id, lt) in lawTokenMap.entries()) {
-        if (lt.tokenLabel == node.name and lt.parentLocationId == parentLocationId) {
-          foundId := ?id;
-          foundLawToken := ?lt;
+      let foundId = findChildIndex(lawTokenIndex, parentLocationId, node.name);
+      let foundLawToken = switch (foundId) {
+        case (?id) {
+          switch (stagingLawTokens.get(id)) {
+            case (?lt) { ?lt };
+            case (null) { lawTokenMap.get(id) };
+          };
         };
+        case (null) { null };
       };
 
       switch (foundId) {
         case (?existingId) {
-          let mergedAttrs = switch (foundLawToken) {
-            case (?lt) { mergeWeightedAttributes(lt.customAttributes, node.attributes) };
-            case (null) { attributesToWeighted(node.attributes) };
-          };
-          let updatedLt = switch (foundLawToken) {
-            case (?lt) { { lt with customAttributes = mergedAttrs; sources = mergeSources(lt.sources, node.sources) } };
-            case (null) {
-              return #error({ message = "LawToken disappeared during staging"; failedAt = ?{ nodeType = "lawEntity"; name = node.name } });
+          let ltExistingAttrs = switch (foundLawToken) { case (?lt) { lt.customAttributes }; case (null) { [] } };
+          let ltExistingSources = switch (foundLawToken) { case (?lt) { lt.sources }; case (null) { [] } };
+          let ltChanged = hasActualChanges(ltExistingAttrs, node.attributes) or hasSourceChanges(ltExistingSources, node.sources);
+          if (ltChanged) {
+            let mergedAttrs = switch (foundLawToken) {
+              case (?lt) { mergeWeightedAttributes(lt.customAttributes, node.attributes) };
+              case (null) { attributesToWeighted(node.attributes) };
             };
+            let updatedLt = switch (foundLawToken) {
+              case (?lt) { { lt with customAttributes = mergedAttrs; sources = mergeSources(lt.sources, node.sources) } };
+              case (null) {
+                return #error({ message = "LawToken disappeared during staging"; failedAt = ?{ nodeType = "lawEntity"; name = node.name } });
+              };
+            };
+            stagingLawTokens.add(existingId, updatedLt);
           };
-          stagingLawTokens.add(existingId, updatedLt);
           nameToId.add(node.name, existingId);
           nameToId.add(fullPath, existingId);
           simpleToFullPath.add(node.name, fullPath);
@@ -5249,16 +5292,14 @@ actor {
           nodeInputMap.add(fullPath, node);
           let mappingKey = switch (node.id) { case (?id) { id }; case (null) { node.name } };
           nodeMappings.add((mappingKey, existingId));
-          let ltExistingAttrs = switch (foundLawToken) { case (?lt) { lt.customAttributes }; case (null) { [] } };
-          let ltExistingSources = switch (foundLawToken) { case (?lt) { lt.sources }; case (null) { [] } };
           switch (earlyPublishedId) {
             case (?pid) {
               if (belongsToPublishedGraph(existingId, pid)) {
                 nodesToUpdate += 1;
-                let newLtAttrs = countNewAttributes(ltExistingAttrs, node.attributes);
-                let newLtSrcs = countNewSources(ltExistingSources, node.sources);
-                attributesAdded += newLtAttrs;
-                sourcesAdded += newLtSrcs;
+                if (ltChanged) {
+                  attributesAdded += countNewAttributes(ltExistingAttrs, node.attributes);
+                  sourcesAdded += countNewSources(ltExistingSources, node.sources);
+                };
               } else {
                 nodesToCreate += 1;
                 let ltAttrCount = countRawAttributes(node.attributes);
@@ -5290,6 +5331,7 @@ actor {
             timestamps = { createdAt = Time.now(); };
           };
           stagingLawTokens.add(newId, newLawToken);
+          addChildIndex(lawTokenIndex, parentLocationId, node.name, newId);
           nameToId.add(node.name, newId);
           nameToId.add(fullPath, newId);
           simpleToFullPath.add(node.name, fullPath);
@@ -5340,32 +5382,53 @@ actor {
       };
       let newContent = switch (node.content) { case (?c) { c }; case (null) { "" } };
 
-      var foundId : ?NodeId = null;
-      var foundIt : ?InterpretationToken = null;
-      for ((id, it) in interpretationTokenMap.entries()) {
-        if (it.title == node.name and it.parentLawTokenId == parentLawTokenId) {
-          foundId := ?id;
-          foundIt := ?it;
+      let foundId = findChildIndex(interpTokenIndex, parentLawTokenId, node.name);
+      let foundIt = switch (foundId) {
+        case (?id) {
+          switch (stagingInterpTokens.get(id)) {
+            case (?it) { ?it };
+            case (null) { interpretationTokenMap.get(id) };
+          };
         };
+        case (null) { null };
       };
 
       switch (foundId) {
         case (?existingId) {
-          let mergedAttrs = switch (foundIt) {
-            case (?it) { mergeWeightedAttributes(it.customAttributes, node.attributes) };
-            case (null) { attributesToWeighted(node.attributes) };
-          };
-          let newVersions = switch (foundIt) {
-            case (?it) { appendContentVersion(it.contentVersions, newContent, caller) };
-            case (null) { [{ content = newContent; contributor = caller; timestamp = Time.now() }] };
-          };
-          let updatedIt = switch (foundIt) {
-            case (?it) { { it with customAttributes = mergedAttrs; contentVersions = newVersions; sources = mergeSources(it.sources, node.sources) } };
-            case (null) {
-              return #error({ message = "InterpToken disappeared during staging"; failedAt = ?{ nodeType = "interpEntity"; name = node.name } });
+          let itExistingAttrs = switch (foundIt) { case (?it) { it.customAttributes }; case (null) { [] } };
+          let itExistingSources = switch (foundIt) { case (?it) { it.sources }; case (null) { [] } };
+          let contentChanged = switch (foundIt) {
+            case (?it) {
+              if (it.contentVersions.size() == 0) { true } else {
+                it.contentVersions[it.contentVersions.size() - 1].content != newContent
+              }
             };
+            case (null) { true };
           };
-          stagingInterpTokens.add(existingId, updatedIt);
+          let itChanged = hasActualChanges(itExistingAttrs, node.attributes) or hasSourceChanges(itExistingSources, node.sources) or contentChanged;
+          if (itChanged) {
+            let mergedAttrs = switch (foundIt) {
+              case (?it) { mergeWeightedAttributes(it.customAttributes, node.attributes) };
+              case (null) { attributesToWeighted(node.attributes) };
+            };
+            let newVersions = switch (foundIt) {
+              case (?it) {
+                if (contentChanged) {
+                  appendContentVersion(it.contentVersions, newContent, caller)
+                } else {
+                  it.contentVersions
+                }
+              };
+              case (null) { [{ content = newContent; contributor = caller; timestamp = Time.now() }] };
+            };
+            let updatedIt = switch (foundIt) {
+              case (?it) { { it with customAttributes = mergedAttrs; contentVersions = newVersions; sources = mergeSources(it.sources, node.sources) } };
+              case (null) {
+                return #error({ message = "InterpToken disappeared during staging"; failedAt = ?{ nodeType = "interpEntity"; name = node.name } });
+              };
+            };
+            stagingInterpTokens.add(existingId, updatedIt);
+          };
           nameToId.add(node.name, existingId);
           nameToId.add(fullPath, existingId);
           simpleToFullPath.add(node.name, fullPath);
@@ -5379,16 +5442,14 @@ actor {
           nodeInputMap.add(fullPath, node);
           let mappingKey = switch (node.id) { case (?id) { id }; case (null) { node.name } };
           nodeMappings.add((mappingKey, existingId));
-          let itExistingAttrs = switch (foundIt) { case (?it) { it.customAttributes }; case (null) { [] } };
-          let itExistingSources = switch (foundIt) { case (?it) { it.sources }; case (null) { [] } };
           switch (earlyPublishedId) {
             case (?pid) {
               if (belongsToPublishedGraph(existingId, pid)) {
                 nodesToUpdate += 1;
-                let newItAttrs = countNewAttributes(itExistingAttrs, node.attributes);
-                let newItSrcs = countNewSources(itExistingSources, node.sources);
-                attributesAdded += newItAttrs;
-                sourcesAdded += newItSrcs;
+                if (itChanged) {
+                  attributesAdded += countNewAttributes(itExistingAttrs, node.attributes);
+                  sourcesAdded += countNewSources(itExistingSources, node.sources);
+                };
               } else {
                 nodesToCreate += 1;
                 let itAttrCount = countRawAttributes(node.attributes);
@@ -5421,6 +5482,7 @@ actor {
             timestamps = { createdAt = Time.now(); };
           };
           stagingInterpTokens.add(newId, newIt);
+          addChildIndex(interpTokenIndex, parentLawTokenId, node.name, newId);
           nameToId.add(node.name, newId);
           nameToId.add(fullPath, newId);
           simpleToFullPath.add(node.name, fullPath);
