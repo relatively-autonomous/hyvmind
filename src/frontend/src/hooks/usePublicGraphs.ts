@@ -48,7 +48,7 @@ export function useBackendActor() {
  * Returns null when the id is null or when the backend returns an empty optional.
  * (Renamed from usePublishedSourceGraph)
  */
-export function usePublishedGraphData(id: string | null) {
+export function usePublishedGraphData(id: string | null, enabled = true) {
   const { actor, isFetching } = useBackendActor();
   const [progress, setProgress] = useState(0);
   const requestIdRef = useRef(0);
@@ -70,7 +70,7 @@ export function usePublishedGraphData(id: string | null) {
         if (requestIdRef.current === requestId) setProgress(percent);
       });
     },
-    enabled: !!actor && !isFetching && !!id,
+    enabled: enabled && !!actor && !isFetching && !!id,
   });
 
   return { ...query, progress };

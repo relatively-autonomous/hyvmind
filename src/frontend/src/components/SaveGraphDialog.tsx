@@ -105,20 +105,11 @@ function ChecklistDialog({
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button
-                type="button"
-                onClick={handleSave}
-                disabled={!graphDataReady}
-              >
-                {graphDataReady
-                  ? `Save${
-                      extCount > 0
-                        ? ` (core${selectedExtCount > 0 ? ` + ${selectedExtCount}` : ""})`
-                        : ""
-                    }`
-                  : graphDataError
-                    ? "Graph unavailable"
-                    : `Loading graph${graphDataProgress > 0 ? ` ${graphDataProgress}%` : "…"}`}
+              <Button type="button" onClick={handleSave}>
+                Save
+                {extCount > 0
+                  ? ` (core${selectedExtCount > 0 ? ` + ${selectedExtCount}` : ""})`
+                  : ""}
               </Button>
             </DialogFooter>
           </>
@@ -140,8 +131,16 @@ function ChecklistDialog({
               <Button type="button" variant="outline" onClick={onDismissAlert}>
                 Cancel
               </Button>
-              <Button type="button" onClick={onSaveConfirm}>
-                Save to Notes
+              <Button
+                type="button"
+                onClick={onSaveConfirm}
+                disabled={!graphDataReady}
+              >
+                {graphDataReady
+                  ? "Save to Notes"
+                  : graphDataError
+                    ? "Graph unavailable"
+                    : `Loading graph${graphDataProgress > 0 ? ` ${graphDataProgress}%` : "…"}`}
               </Button>
             </DialogFooter>
           </>
@@ -205,12 +204,13 @@ export default function SaveGraphDialog({
 }: SaveGraphDialogProps) {
   const savePublishedGraph = useSavePublishedGraph();
   const { actor } = useBackendActor();
+  const [graphLoadRequested, setGraphLoadRequested] = useState(false);
   const {
     data: graphData,
     progress: graphDataProgress,
     isError: graphDataError,
     isSuccess: graphDataLoaded,
-  } = usePublishedGraphData(graphId);
+  } = usePublishedGraphData(graphId, graphLoadRequested);
   const graphDataUnavailable =
     graphDataError || (graphDataLoaded && !graphData);
 
@@ -297,8 +297,9 @@ export default function SaveGraphDialog({
   }, []);
 
   const handleSave = useCallback(() => {
-    if (graphData) setAlertMode("confirm");
-  }, [graphData]);
+    setGraphLoadRequested(true);
+    setAlertMode("confirm");
+  }, []);
 
   const handleConfirmSave = async () => {
     if (!graphData) return;
