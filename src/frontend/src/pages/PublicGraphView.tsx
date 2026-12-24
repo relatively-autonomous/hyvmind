@@ -578,7 +578,6 @@ export default function PublicGraphView({
     setSelectedGraphId(id);
   };
 
-  const savingGraphData = usePublishedGraphData(savingGraphId);
   const savingMeta = graphs.find((g) => g.id === savingGraphId);
 
   // ------------------------------------------------------------------
@@ -661,12 +660,11 @@ export default function PublicGraphView({
       </div>
 
       {/* Save dialog */}
-      {savingGraphId && savingGraphData.data && savingMeta && (
+      {savingGraphId && savingMeta && (
         <SaveGraphDialog
           isOpen={true}
           onClose={() => setSavingGraphId(null)}
           graphName={savingMeta.name}
-          graphData={savingGraphData.data}
           graphId={savingGraphId}
           meta={savingMeta}
         />

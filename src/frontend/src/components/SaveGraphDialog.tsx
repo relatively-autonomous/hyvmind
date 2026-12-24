@@ -11,12 +11,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import type {
-  ContributionView,
-  CreditedContribution,
-  GraphData,
-} from "../backend.d";
-import type { PublishedSourceGraphMeta } from "../hooks/usePublicGraphs";
+import type { ContributionView, CreditedContribution } from "../backend.d";
+import {
+  type PublishedSourceGraphMeta,
+  usePublishedGraphData,
+} from "../hooks/usePublicGraphs";
 import { useBackendActor, useSavePublishedGraph } from "../hooks/useQueries";
 import type { TrustBackendExtensions } from "../types/trustExtensions";
 import { graphDataToEditorNodes } from "../utils/graphDataToEditorNodes";
@@ -28,7 +27,6 @@ interface SaveGraphDialogProps {
   isOpen: boolean;
   onClose: () => void;
   graphName: string;
-  graphData: GraphData;
   graphId: string;
   meta: PublishedSourceGraphMeta;
 }
@@ -38,6 +36,9 @@ interface ChecklistDialogProps {
   onClose: () => void;
   graphName: string;
   meta: PublishedSourceGraphMeta;
+  graphDataReady: boolean;
+  graphDataProgress: number;
+  graphDataError: boolean;
   checkedExtensions: Set<number>;
   selectedExtCount: number;
   handleToggleExtension: (index: number) => void;
@@ -57,6 +58,9 @@ function ChecklistDialog({
   onClose,
   graphName,
   meta,
+  graphDataReady,
+  graphDataProgress,
+  graphDataError,
   checkedExtensions,
   selectedExtCount,
   handleToggleExtension,
@@ -101,11 +105,20 @@ function ChecklistDialog({
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="button" onClick={handleSave}>
-                Save
-                {extCount > 0
-                  ? ` (core${selectedExtCount > 0 ? ` + ${selectedExtCount}` : ""})`
-                  : ""}
+              <Button
+                type="button"
+                onClick={handleSave}
+                disabled={!graphDataReady}
+              >
+                {graphDataReady
+                  ? `Save${
+                      extCount > 0
+                        ? ` (core${selectedExtCount > 0 ? ` + ${selectedExtCount}` : ""})`
+                        : ""
+                    }`
+                  : graphDataError
+                    ? "Graph unavailable"
+                    : `Loading graph${graphDataProgress > 0 ? ` ${graphDataProgress}%` : "…"}`}
               </Button>
             </DialogFooter>
           </>
@@ -187,12 +200,19 @@ export default function SaveGraphDialog({
   isOpen,
   onClose,
   graphName,
-  graphData,
   graphId,
   meta,
 }: SaveGraphDialogProps) {
   const savePublishedGraph = useSavePublishedGraph();
   const { actor } = useBackendActor();
+  const {
+    data: graphData,
+    progress: graphDataProgress,
+    isError: graphDataError,
+    isSuccess: graphDataLoaded,
+  } = usePublishedGraphData(graphId);
+  const graphDataUnavailable =
+    graphDataError || (graphDataLoaded && !graphData);
 
   const [checkedExtensions, setCheckedExtensions] = useState<Set<number>>(
     new Set(),
@@ -276,9 +296,12 @@ export default function SaveGraphDialog({
     });
   }, []);
 
-  const handleSave = useCallback(() => setAlertMode("confirm"), []);
+  const handleSave = useCallback(() => {
+    if (graphData) setAlertMode("confirm");
+  }, [graphData]);
 
   const handleConfirmSave = async () => {
+    if (!graphData) return;
     setAlertMode("loading");
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     try {
@@ -371,6 +394,9 @@ export default function SaveGraphDialog({
       onClose={onClose}
       graphName={graphName}
       meta={meta}
+      graphDataReady={!!graphData}
+      graphDataProgress={graphDataProgress}
+      graphDataError={graphDataUnavailable}
       checkedExtensions={checkedExtensions}
       selectedExtCount={selectedExtCount}
       handleToggleExtension={handleToggleExtension}
