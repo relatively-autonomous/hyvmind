@@ -142,7 +142,10 @@ export default function Header({ onOpenTutorial, onOpenBlog }: HeaderProps) {
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() =>
-                    window.open("https://www.youtube.com/@hyvmind-tv", "_blank")
+                    window.open(
+                      "https://www.youtube.com/@species-being",
+                      "_blank",
+                    )
                   }
                   className="font-mono text-xs cursor-pointer text-muted-foreground hover:text-foreground"
                   data-ocid="header.videos.button"
