@@ -1,5 +1,4 @@
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +20,7 @@ import type { PublishedSourceGraphMeta } from "../hooks/usePublicGraphs";
 import { useBackendActor, useSavePublishedGraph } from "../hooks/useQueries";
 import type { TrustBackendExtensions } from "../types/trustExtensions";
 import { graphDataToEditorNodes } from "../utils/graphDataToEditorNodes";
-import VersionTree from "./VersionTree";
+import VersionGitGraph from "./VersionGitGraph";
 
 const EMPTY_CONTRIBS: ContributionView[] = [];
 
@@ -39,13 +38,6 @@ interface ChecklistDialogProps {
   onClose: () => void;
   graphName: string;
   meta: PublishedSourceGraphMeta;
-  coreLabel: string;
-  coreStatLabel: string;
-  extEntries: Array<{
-    index: number;
-    label: string;
-    statLabel: string;
-  }>;
   checkedExtensions: Set<number>;
   selectedExtCount: number;
   handleToggleExtension: (index: number) => void;
@@ -65,9 +57,6 @@ function ChecklistDialog({
   onClose,
   graphName,
   meta,
-  coreLabel,
-  coreStatLabel,
-  extEntries,
   checkedExtensions,
   selectedExtCount,
   handleToggleExtension,
@@ -78,47 +67,7 @@ function ChecklistDialog({
   onSaveConfirm,
   onDismissAlert,
 }: ChecklistDialogProps) {
-  const [previewDialog, setPreviewDialog] = useState<
-    | { kind: "core"; label: string }
-    | { kind: "extension"; index: number; label: string }
-    | null
-  >(null);
-
-  const handleTogglePreview = useCallback(
-    (phase: { kind: "core" } | { kind: "extension"; index: number }) => {
-      setPreviewDialog((prev) => {
-        if (
-          prev?.kind === phase.kind &&
-          (phase.kind === "core" ||
-            (prev as { index: number }).index ===
-              (phase as { index: number }).index)
-        ) {
-          return null;
-        }
-        const label =
-          phase.kind === "core"
-            ? coreLabel
-            : (extEntries.find((e) => e.index === phase.index)?.label ?? "");
-        return { ...phase, label };
-      });
-    },
-    [coreLabel, extEntries],
-  );
-
-  const isPreviewOpen = (
-    phase:
-      | {
-          kind: "core";
-        }
-      | {
-          kind: "extension";
-          index: number;
-        },
-  ) =>
-    previewDialog?.kind === phase.kind &&
-    (phase.kind === "core" ||
-      (previewDialog as { index: number }).index ===
-        (phase as { index: number }).index);
+  const extCount = meta.extensionLog.length;
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
@@ -139,89 +88,14 @@ function ChecklistDialog({
               Trust is credited only when an extension is saved for its creator.
             </DialogDescription>
 
-            <div className="space-y-3">
-              <div className="rounded-sm border border-border bg-muted/30 p-3">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold">Core</span>
-                  <span className="text-xs text-muted-foreground">
-                    auto-imported
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    {coreLabel}
-                  </p>
-                  <button
-                    type="button"
-                    className="text-xs text-muted-foreground hover:text-foreground cursor-pointer flex-shrink-0 ml-2"
-                    onClick={() => handleTogglePreview({ kind: "core" })}
-                  >
-                    {isPreviewOpen({ kind: "core" })
-                      ? "Hide Diagram"
-                      : "See Diagram"}
-                  </button>
-                </div>
-                <p className="text-xs text-muted-foreground/70 mt-0.5">
-                  {coreStatLabel}
-                </p>
-              </div>
-
-              {extEntries.length > 0 && (
-                <div>
-                  <p className="text-xs font-semibold mb-2">Extensions</p>
-                  <div className="space-y-2">
-                    {extEntries.map((ext) => (
-                      <div
-                        key={ext.index}
-                        className="rounded-sm border border-border p-3"
-                      >
-                        <div className="flex items-center gap-2 mb-1">
-                          <Checkbox
-                            checked={checkedExtensions.has(ext.index)}
-                            onCheckedChange={() =>
-                              handleToggleExtension(ext.index)
-                            }
-                            className="h-3.5 w-3.5 flex-shrink-0"
-                          />
-                          <span className="text-xs flex-1">{ext.label}</span>
-                        </div>
-                        <div className="flex items-center justify-between ml-6">
-                          <p className="text-xs text-muted-foreground/70">
-                            {ext.statLabel}
-                          </p>
-                          <button
-                            type="button"
-                            className="text-xs text-muted-foreground hover:text-foreground cursor-pointer flex-shrink-0"
-                            onClick={() =>
-                              handleTogglePreview({
-                                kind: "extension",
-                                index: ext.index,
-                              })
-                            }
-                          >
-                            {isPreviewOpen({
-                              kind: "extension",
-                              index: ext.index,
-                            })
-                              ? "Hide Diagram"
-                              : "See Diagram"}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+            <div>
+              <p className="text-xs font-semibold mb-2">Version history</p>
+              <VersionGitGraph
+                meta={meta}
+                checkedExtensions={checkedExtensions}
+                onToggleExtension={handleToggleExtension}
+              />
             </div>
-
-            {previewDialog && (
-              <div className="border-t border-border pt-3">
-                <p className="text-xs font-semibold mb-2">Version history</p>
-                <div className="rounded-sm border border-border bg-muted/30 p-2 mb-3">
-                  <VersionTree meta={meta} active={previewDialog} />
-                </div>
-              </div>
-            )}
 
             <DialogFooter className="gap-2">
               <Button type="button" variant="outline" onClick={onClose}>
@@ -229,7 +103,7 @@ function ChecklistDialog({
               </Button>
               <Button type="button" onClick={handleSave}>
                 Save
-                {extEntries.length > 0
+                {extCount > 0
                   ? ` (core${selectedExtCount > 0 ? ` + ${selectedExtCount}` : ""})`
                   : ""}
               </Button>
@@ -243,7 +117,7 @@ function ChecklistDialog({
 
             <DialogDescription className="text-sm text-muted-foreground">
               Core by {meta.creatorName}
-              {extEntries.length > 0 &&
+              {extCount > 0 &&
                 selectedExtCount > 0 &&
                 ` + ${selectedExtCount} extension${selectedExtCount !== 1 ? "s" : ""} selected`}{" "}
               will be imported into your Notes.
@@ -308,25 +182,6 @@ function ChecklistDialog({
 }
 
 const ChecklistDialogMemo = memo(ChecklistDialog);
-
-function formatDate(ms: number): string {
-  return new Date(ms).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
-function formatStatLabel(
-  nodeCount: bigint | number,
-  edgeCount: bigint | number,
-  attrCount: bigint | number,
-): string {
-  const n = Number(nodeCount);
-  const e = Number(edgeCount);
-  const a = Number(attrCount);
-  return `${n} node${n !== 1 ? "s" : ""} · ${e} edge${e !== 1 ? "s" : ""} · ${a} attr${a !== 1 ? "s" : ""}`;
-}
 
 export default function SaveGraphDialog({
   isOpen,
@@ -409,26 +264,6 @@ export default function SaveGraphDialog({
     }
     return map;
   }, [extContribsByIndex]);
-
-  const coreStatLabel = useMemo(
-    () => formatStatLabel(meta.nodeCount, meta.edgeCount, meta.attributeCount),
-    [meta],
-  );
-
-  const coreLabel = useMemo(() => {
-    const pubMs = Number(meta.publishedAt) / 1_000_000;
-    return `by ${meta.creatorName} · ${formatDate(pubMs)}`;
-  }, [meta]);
-
-  const extEntries = useMemo(() => {
-    return meta.extensionLog.map((entry, i) => {
-      const idx = i;
-      const extendedMs = Number(entry.extendedAt) / 1_000_000;
-      const label = `by ${entry.extendedByName} · ${formatDate(extendedMs)}`;
-      const statLabel = `+${Number(entry.addedNodes)} node${Number(entry.addedNodes) !== 1 ? "s" : ""} · +${Number(entry.addedEdges)} edge${Number(entry.addedEdges) !== 1 ? "s" : ""} · +${Number(entry.addedAttributes)} attr${Number(entry.addedAttributes) !== 1 ? "s" : ""}`;
-      return { index: idx, label, statLabel };
-    });
-  }, [meta]);
 
   const selectedExtCount = checkedExtensions.size;
 
@@ -536,9 +371,6 @@ export default function SaveGraphDialog({
       onClose={onClose}
       graphName={graphName}
       meta={meta}
-      coreLabel={coreLabel}
-      coreStatLabel={coreStatLabel}
-      extEntries={extEntries}
       checkedExtensions={checkedExtensions}
       selectedExtCount={selectedExtCount}
       handleToggleExtension={handleToggleExtension}

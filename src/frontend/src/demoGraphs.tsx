@@ -5,6 +5,7 @@ import { ThemeProvider } from "next-themes";
 import ReactDOM from "react-dom/client";
 import type {
   Curation,
+  ExtensionEntry,
   GraphData,
   GraphEdge,
   InterpretationToken,
@@ -261,6 +262,13 @@ const contract: GraphData = {
   sources: [],
 };
 
+type DemoExtensionEntry = ExtensionEntry & {
+  baseExtensionIndex?: number | null;
+};
+
+// Runtime demo-only lineage until the backend records it on ExtensionEntry.
+const extensionEntry = (entry: DemoExtensionEntry): ExtensionEntry => entry;
+
 const metas: PublishedSourceGraphMeta[] = [
   {
     id: "maritime",
@@ -274,7 +282,56 @@ const metas: PublishedSourceGraphMeta[] = [
     hierarchyEdgeCount: 9n,
     attributeCount: 8n,
     sourcesCount: 3n,
-    extensionLog: [],
+    extensionLog: [
+      extensionEntry({
+        baseExtensionIndex: null,
+        extendedAt: at("2026-09-22T14:30:00Z"),
+        extendedBy: creator,
+        extendedByName: "Maya Chen",
+        addedNodes: 3n,
+        addedEdges: 4n,
+        addedHierarchyEdges: 2n,
+        addedAttributes: 2n,
+        addedSources: 1n,
+        comment: "Added strait transit regime and UNCLOS Art. 38 notes.",
+      }),
+      extensionEntry({
+        baseExtensionIndex: 0,
+        extendedAt: at("2026-09-25T09:15:00Z"),
+        extendedBy: creator,
+        extendedByName: "Ravi Patel",
+        addedNodes: 2n,
+        addedEdges: 3n,
+        addedHierarchyEdges: 1n,
+        addedAttributes: 1n,
+        addedSources: 0n,
+        comment: "Linked COLREGs lookout duty to collision zones.",
+      }),
+      extensionEntry({
+        baseExtensionIndex: null,
+        extendedAt: at("2026-09-30T16:45:00Z"),
+        extendedBy: creator,
+        extendedByName: "Demo Author",
+        addedNodes: 1n,
+        addedEdges: 2n,
+        addedHierarchyEdges: 1n,
+        addedAttributes: 2n,
+        addedSources: 1n,
+        comment: "Clarified innocent passage exception.",
+      }),
+      extensionEntry({
+        baseExtensionIndex: 0,
+        extendedAt: at("2026-10-04T11:20:00Z"),
+        extendedBy: creator,
+        extendedByName: "Maya Chen",
+        addedNodes: 4n,
+        addedEdges: 5n,
+        addedHierarchyEdges: 2n,
+        addedAttributes: 3n,
+        addedSources: 1n,
+        comment: "Expanded port-state control sources.",
+      }),
+    ],
     comment: "A living map of maritime jurisdiction.",
   },
   {
@@ -289,7 +346,20 @@ const metas: PublishedSourceGraphMeta[] = [
     hierarchyEdgeCount: 5n,
     attributeCount: 3n,
     sourcesCount: 0n,
-    extensionLog: [],
+    extensionLog: [
+      extensionEntry({
+        baseExtensionIndex: null,
+        extendedAt: at("2026-09-24T13:10:00Z"),
+        extendedBy: creator,
+        extendedByName: "Demo Author",
+        addedNodes: 2n,
+        addedEdges: 2n,
+        addedHierarchyEdges: 1n,
+        addedAttributes: 1n,
+        addedSources: 0n,
+        comment: "Added consideration and promissory estoppel.",
+      }),
+    ],
     comment: "The building blocks of enforceable agreements.",
   },
 ];
@@ -302,6 +372,11 @@ const dataById: Record<string, GraphData> = {
 const mockActor = {
   getAllPublishedSourceGraphs: async () => metas,
   getPublishedSourceGraph: async (id: string) => dataById[id] ?? null,
+  getGraphContributions: async () => [],
+  ensureContributionsMigrated: async () => undefined,
+  savePublishedGraph: async () => ({
+    err: "Saving is disabled in this local demo",
+  }),
   getPublishedGraphPageStarts: async (id: string) =>
     dataById[id] ? [0n] : null,
   getPublishedGraphSlice: async (id: string, cursor: bigint) => {
@@ -346,7 +421,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           storageKey="hyvmind-theme"
         >
           <div style={{ height: "100vh" }}>
-            <PublicGraphView isLanding />
+            <PublicGraphView />
           </div>
         </ThemeProvider>
       </ActorProvider>
