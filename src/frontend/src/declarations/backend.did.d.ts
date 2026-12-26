@@ -105,6 +105,7 @@ export interface ExtensionEntry {
   'addedAttributes' : bigint,
   'extendedAt' : Time,
   'extendedBy' : Principal,
+  'baseExtensionIndex' : [] | [bigint],
   'addedHierarchyEdges' : bigint,
   'addedEdges' : bigint,
 }
@@ -243,6 +244,7 @@ export type PublishCommitResult = {
     }
   };
 export interface PublishPreviewResult {
+  'targetPublishedGraphId' : [] | [string],
   'buzzCost' : bigint,
   'summary' : {
     'hierarchyEdgesToCreate' : bigint,
@@ -253,6 +255,7 @@ export interface PublishPreviewResult {
     'nodesToCreate' : bigint,
     'nodesToUpdate' : bigint,
   },
+  'baseExtensionIndex' : [] | [bigint],
   'edgeOperations' : Array<EdgeOperation>,
   'nodeOperations' : Array<NodeOperation>,
 }
@@ -340,6 +343,7 @@ export type StagedPublishCommitResult = {
   };
 export interface StagedPublishPreview {
   'edgeOperationCount' : bigint,
+  'targetPublishedGraphId' : [] | [string],
   'buzzCost' : bigint,
   'nodeOpsWithAttributesCount' : bigint,
   'summary' : {
@@ -359,6 +363,7 @@ export interface StagedPublishPreview {
     'curation' : bigint,
     'location' : bigint,
   },
+  'baseExtensionIndex' : [] | [bigint],
   'nodeOperationCount' : bigint,
 }
 export interface Swarm {

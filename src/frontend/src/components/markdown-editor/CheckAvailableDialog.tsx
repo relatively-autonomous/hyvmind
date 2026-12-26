@@ -107,9 +107,6 @@ export function CheckAvailableDialog({
                   >
                     {rowTitle}
                   </label>
-                  <p className="text-[10px] text-muted-foreground break-all">
-                    {option.repo}
-                  </p>
                   {option.status === "loading" && (
                     <p className="text-[10px] text-muted-foreground mt-0.5">
                       checking latest release…
@@ -122,7 +119,7 @@ export function CheckAvailableDialog({
                   )}
                   {isReady && release && (
                     <p className="text-[10px] text-muted-foreground mt-0.5 break-all">
-                      {release.zipName}
+                      {release.releaseName} · {release.zipName}
                       {release.zipSize > 0
                         ? ` · ${formatBytes(release.zipSize)}`
                         : ""}

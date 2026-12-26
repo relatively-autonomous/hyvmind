@@ -155,6 +155,7 @@ export interface ExtensionEntry {
     addedAttributes: bigint;
     extendedAt: Time;
     extendedBy: Principal;
+    baseExtensionIndex?: bigint;
     addedHierarchyEdges: bigint;
     addedEdges: bigint;
 }
@@ -305,6 +306,7 @@ export type PublishCommitResult = {
     };
 };
 export interface PublishPreviewResult {
+    targetPublishedGraphId?: string;
     buzzCost: bigint;
     summary: {
         hierarchyEdgesToCreate: bigint;
@@ -315,6 +317,7 @@ export interface PublishPreviewResult {
         nodesToCreate: bigint;
         nodesToUpdate: bigint;
     };
+    baseExtensionIndex?: bigint;
     edgeOperations: Array<EdgeOperation>;
     nodeOperations: Array<NodeOperation>;
 }
@@ -427,6 +430,7 @@ export type StagedPublishCommitResult = {
 };
 export interface StagedPublishPreview {
     edgeOperationCount: bigint;
+    targetPublishedGraphId?: string;
     buzzCost: bigint;
     nodeOpsWithAttributesCount: bigint;
     summary: {
@@ -446,6 +450,7 @@ export interface StagedPublishPreview {
         curation: bigint;
         location: bigint;
     };
+    baseExtensionIndex?: bigint;
     nodeOperationCount: bigint;
 }
 export interface Swarm {
@@ -974,7 +979,7 @@ export interface backendInterface {
         err: string;
     }>;
 }
-import type { AttributeChange as _AttributeChange, BlogPasswordConfig as _BlogPasswordConfig, BlogPostContent as _BlogPostContent, BuzzLeaderboardEntry as _BuzzLeaderboardEntry, BuzzScore as _BuzzScore, ChatChannelSummary as _ChatChannelSummary, ChatMessage as _ChatMessage, ContributionView as _ContributionView, CreditedContribution as _CreditedContribution, Curation as _Curation, Directionality as _Directionality, EdgeOperation as _EdgeOperation, ExtensionEntry as _ExtensionEntry, ForumPostDetail as _ForumPostDetail, ForumPostSummary as _ForumPostSummary, ForumReplyDetail as _ForumReplyDetail, GraphData as _GraphData, GraphEdge as _GraphEdge, GraphNode as _GraphNode, InterpretationToken as _InterpretationToken, LawToken as _LawToken, Location as _Location, NodeId as _NodeId, NodeOperation as _NodeOperation, PublishCommitResult as _PublishCommitResult, PublishPreviewResult as _PublishPreviewResult, PublishSourceGraphInput as _PublishSourceGraphInput, PublishStagingResult as _PublishStagingResult, PublishedGraphSlice as _PublishedGraphSlice, PublishedSourceGraphMeta as _PublishedSourceGraphMeta, SaveResult as _SaveResult, SourceGraphEdgeInput as _SourceGraphEdgeInput, SourceGraphNodeInput as _SourceGraphNodeInput, SourceRef as _SourceRef, StagedEdgeOpsPage as _StagedEdgeOpsPage, StagedNodeOpsPage as _StagedNodeOpsPage, StagedPublishCommitResult as _StagedPublishCommitResult, Swarm as _Swarm, Tag as _Tag, Time as _Time, Timestamps as _Timestamps, TutorialQuestion as _TutorialQuestion, UserProfile as _UserProfile, UserRole as _UserRole, VoxelBlockEdit as _VoxelBlockEdit, VoxelGraffiti as _VoxelGraffiti, VoxelShield as _VoxelShield, WeightedAttribute as _WeightedAttribute, XyzCitation as _XyzCitation, XyzCommitOk as _XyzCommitOk, XyzCommitResult as _XyzCommitResult, XyzConflict as _XyzConflict, XyzEdgePlan as _XyzEdgePlan, XyzErrKind as _XyzErrKind, XyzNodePlan as _XyzNodePlan, XyzPathCreator as _XyzPathCreator, XyzPathNode as _XyzPathNode, XyzPlan as _XyzPlan, XyzPostInput as _XyzPostInput, XyzPreviewResult as _XyzPreviewResult, XyzRef as _XyzRef } from "./declarations/backend.did.d.ts";
+import type { AttributeChange as _AttributeChange, BlogPasswordConfig as _BlogPasswordConfig, BlogPostContent as _BlogPostContent, BuzzLeaderboardEntry as _BuzzLeaderboardEntry, BuzzScore as _BuzzScore, ChatChannelSummary as _ChatChannelSummary, ChatMessage as _ChatMessage, ContributionView as _ContributionView, CreditedContribution as _CreditedContribution, Curation as _Curation, Directionality as _Directionality, EdgeOperation as _EdgeOperation, ExtensionEntry as _ExtensionEntry, ForumPostDetail as _ForumPostDetail, ForumPostSummary as _ForumPostSummary, ForumReplyDetail as _ForumReplyDetail, GraphData as _GraphData, GraphEdge as _GraphEdge, GraphNode as _GraphNode, InterpretationToken as _InterpretationToken, LawToken as _LawToken, Location as _Location, NodeId as _NodeId, NodeOperation as _NodeOperation, PublishCommitResult as _PublishCommitResult, PublishPreviewResult as _PublishPreviewResult, PublishSourceGraphInput as _PublishSourceGraphInput, PublishStagingResult as _PublishStagingResult, PublishedGraphSlice as _PublishedGraphSlice, PublishedSourceGraphMeta as _PublishedSourceGraphMeta, SaveResult as _SaveResult, SourceGraphEdgeInput as _SourceGraphEdgeInput, SourceGraphNodeInput as _SourceGraphNodeInput, SourceRef as _SourceRef, StagedEdgeOpsPage as _StagedEdgeOpsPage, StagedNodeOpsPage as _StagedNodeOpsPage, StagedPublishCommitResult as _StagedPublishCommitResult, StagedPublishPreview as _StagedPublishPreview, Swarm as _Swarm, Tag as _Tag, Time as _Time, Timestamps as _Timestamps, TutorialQuestion as _TutorialQuestion, UserProfile as _UserProfile, UserRole as _UserRole, VoxelBlockEdit as _VoxelBlockEdit, VoxelGraffiti as _VoxelGraffiti, VoxelShield as _VoxelShield, WeightedAttribute as _WeightedAttribute, XyzCitation as _XyzCitation, XyzCommitOk as _XyzCommitOk, XyzCommitResult as _XyzCommitResult, XyzConflict as _XyzConflict, XyzEdgePlan as _XyzEdgePlan, XyzErrKind as _XyzErrKind, XyzNodePlan as _XyzNodePlan, XyzPathCreator as _XyzPathCreator, XyzPathNode as _XyzPathNode, XyzPlan as _XyzPlan, XyzPostInput as _XyzPostInput, XyzPreviewResult as _XyzPreviewResult, XyzRef as _XyzRef } from "./declarations/backend.did.d.ts";
 export class Backend implements backendInterface {
     constructor(private actor: ActorSubclass<_SERVICE>, private _uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, private _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, private processError?: (error: unknown) => never){}
     async _initializeAccessControl(): Promise<void> {
@@ -2220,28 +2225,28 @@ export class Backend implements backendInterface {
         if (this.processError) {
             try {
                 const result = await this.actor.previewStagedPublish(arg0);
-                return result;
+                return from_candid_StagedPublishPreview_n129(this._uploadFile, this._downloadFile, result);
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
             const result = await this.actor.previewStagedPublish(arg0);
-            return result;
+            return from_candid_StagedPublishPreview_n129(this._uploadFile, this._downloadFile, result);
         }
     }
     async previewXyzWrite(arg0: Principal, arg1: string, arg2: Array<Principal>, arg3: XyzPostInput): Promise<XyzPreviewResult> {
         if (this.processError) {
             try {
                 const result = await this.actor.previewXyzWrite(arg0, arg1, arg2, to_candid_XyzPostInput_n19(this._uploadFile, this._downloadFile, arg3));
-                return from_candid_XyzPreviewResult_n129(this._uploadFile, this._downloadFile, result);
+                return from_candid_XyzPreviewResult_n131(this._uploadFile, this._downloadFile, result);
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
             const result = await this.actor.previewXyzWrite(arg0, arg1, arg2, to_candid_XyzPostInput_n19(this._uploadFile, this._downloadFile, arg3));
-            return from_candid_XyzPreviewResult_n129(this._uploadFile, this._downloadFile, result);
+            return from_candid_XyzPreviewResult_n131(this._uploadFile, this._downloadFile, result);
         }
     }
     async pushToVault(arg0: string): Promise<void> {
@@ -2348,14 +2353,14 @@ export class Backend implements backendInterface {
         if (this.processError) {
             try {
                 const result = await this.actor.resolveLinkCode(arg0);
-                return from_candid_opt_n131(this._uploadFile, this._downloadFile, result);
+                return from_candid_opt_n133(this._uploadFile, this._downloadFile, result);
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
             const result = await this.actor.resolveLinkCode(arg0);
-            return from_candid_opt_n131(this._uploadFile, this._downloadFile, result);
+            return from_candid_opt_n133(this._uploadFile, this._downloadFile, result);
         }
     }
     async revokeApiKey(): Promise<void> {
@@ -2429,14 +2434,14 @@ export class Backend implements backendInterface {
     async saveCallerUserProfile(arg0: UserProfile): Promise<void> {
         if (this.processError) {
             try {
-                const result = await this.actor.saveCallerUserProfile(to_candid_UserProfile_n133(this._uploadFile, this._downloadFile, arg0));
+                const result = await this.actor.saveCallerUserProfile(to_candid_UserProfile_n135(this._uploadFile, this._downloadFile, arg0));
                 return result;
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
-            const result = await this.actor.saveCallerUserProfile(to_candid_UserProfile_n133(this._uploadFile, this._downloadFile, arg0));
+            const result = await this.actor.saveCallerUserProfile(to_candid_UserProfile_n135(this._uploadFile, this._downloadFile, arg0));
             return result;
         }
     }
@@ -2444,14 +2449,14 @@ export class Backend implements backendInterface {
         if (this.processError) {
             try {
                 const result = await this.actor.savePublishedGraph(arg0, arg1);
-                return from_candid_SaveResult_n135(this._uploadFile, this._downloadFile, result);
+                return from_candid_SaveResult_n137(this._uploadFile, this._downloadFile, result);
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
             const result = await this.actor.savePublishedGraph(arg0, arg1);
-            return from_candid_SaveResult_n135(this._uploadFile, this._downloadFile, result);
+            return from_candid_SaveResult_n137(this._uploadFile, this._downloadFile, result);
         }
     }
     async saveVoxelWorldEdits(arg0: string, arg1: Array<VoxelBlockEdit>, arg2: Array<VoxelGraffiti>, arg3: Array<string>, arg4: Array<VoxelWeightChange>, arg5: Array<VoxelShield>, arg6: Array<string>): Promise<boolean> {
@@ -2517,14 +2522,14 @@ export class Backend implements backendInterface {
     }> {
         if (this.processError) {
             try {
-                const result = await this.actor.setBlogPost(arg0, arg1, to_candid_opt_n137(this._uploadFile, this._downloadFile, arg2));
+                const result = await this.actor.setBlogPost(arg0, arg1, to_candid_opt_n139(this._uploadFile, this._downloadFile, arg2));
                 return from_candid_variant_n1(this._uploadFile, this._downloadFile, result);
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
-            const result = await this.actor.setBlogPost(arg0, arg1, to_candid_opt_n137(this._uploadFile, this._downloadFile, arg2));
+            const result = await this.actor.setBlogPost(arg0, arg1, to_candid_opt_n139(this._uploadFile, this._downloadFile, arg2));
             return from_candid_variant_n1(this._uploadFile, this._downloadFile, result);
         }
     }
@@ -2579,14 +2584,14 @@ export class Backend implements backendInterface {
     async submitTutorialQuestion(arg0: string, arg1: string, arg2: string | null): Promise<void> {
         if (this.processError) {
             try {
-                const result = await this.actor.submitTutorialQuestion(arg0, arg1, to_candid_opt_n138(this._uploadFile, this._downloadFile, arg2));
+                const result = await this.actor.submitTutorialQuestion(arg0, arg1, to_candid_opt_n140(this._uploadFile, this._downloadFile, arg2));
                 return result;
             } catch (e) {
                 this.processError(e);
                 throw new Error("unreachable");
             }
         } else {
-            const result = await this.actor.submitTutorialQuestion(arg0, arg1, to_candid_opt_n138(this._uploadFile, this._downloadFile, arg2));
+            const result = await this.actor.submitTutorialQuestion(arg0, arg1, to_candid_opt_n140(this._uploadFile, this._downloadFile, arg2));
             return result;
         }
     }
@@ -2744,8 +2749,8 @@ function from_candid_PublishedGraphSlice_n91(_uploadFile: (file: ExternalBlob) =
 function from_candid_PublishedSourceGraphMeta_n53(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _PublishedSourceGraphMeta): PublishedSourceGraphMeta {
     return from_candid_record_n54(_uploadFile, _downloadFile, value);
 }
-function from_candid_SaveResult_n135(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _SaveResult): SaveResult {
-    return from_candid_variant_n136(_uploadFile, _downloadFile, value);
+function from_candid_SaveResult_n137(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _SaveResult): SaveResult {
+    return from_candid_variant_n138(_uploadFile, _downloadFile, value);
 }
 function from_candid_StagedEdgeOpsPage_n106(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _StagedEdgeOpsPage): StagedEdgeOpsPage {
     return from_candid_record_n107(_uploadFile, _downloadFile, value);
@@ -2755,6 +2760,9 @@ function from_candid_StagedNodeOpsPage_n112(_uploadFile: (file: ExternalBlob) =>
 }
 function from_candid_StagedPublishCommitResult_n16(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _StagedPublishCommitResult): StagedPublishCommitResult {
     return from_candid_variant_n17(_uploadFile, _downloadFile, value);
+}
+function from_candid_StagedPublishPreview_n129(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _StagedPublishPreview): StagedPublishPreview {
+    return from_candid_record_n130(_uploadFile, _downloadFile, value);
 }
 function from_candid_Swarm_n98(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _Swarm): Swarm {
     return from_candid_record_n99(_uploadFile, _downloadFile, value);
@@ -2786,8 +2794,8 @@ function from_candid_XyzPathCreator_n37(_uploadFile: (file: ExternalBlob) => Pro
 function from_candid_XyzPlan_n34(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _XyzPlan): XyzPlan {
     return from_candid_record_n35(_uploadFile, _downloadFile, value);
 }
-function from_candid_XyzPreviewResult_n129(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _XyzPreviewResult): XyzPreviewResult {
-    return from_candid_variant_n130(_uploadFile, _downloadFile, value);
+function from_candid_XyzPreviewResult_n131(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: _XyzPreviewResult): XyzPreviewResult {
+    return from_candid_variant_n132(_uploadFile, _downloadFile, value);
 }
 function from_candid_opt_n100(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [_GraphData]): GraphData | null {
     return value.length === 0 ? null : from_candid_GraphData_n101(_uploadFile, _downloadFile, value[0]);
@@ -2846,7 +2854,7 @@ function from_candid_opt_n13(_uploadFile: (file: ExternalBlob) => Promise<Uint8A
 } | null {
     return value.length === 0 ? null : value[0];
 }
-function from_candid_opt_n131(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [{
+function from_candid_opt_n133(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [{
         expiresAt: _Time;
         appPrincipal: Principal;
         displayName: [] | [string];
@@ -2855,7 +2863,7 @@ function from_candid_opt_n131(_uploadFile: (file: ExternalBlob) => Promise<Uint8
     appPrincipal: Principal;
     displayName?: string;
 } | null {
-    return value.length === 0 ? null : from_candid_record_n132(_uploadFile, _downloadFile, value[0]);
+    return value.length === 0 ? null : from_candid_record_n134(_uploadFile, _downloadFile, value[0]);
 }
 function from_candid_opt_n15(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: [] | [string]): string | null {
     return value.length === 0 ? null : value[0];
@@ -3119,6 +3127,7 @@ function from_candid_record_n123(_uploadFile: (file: ExternalBlob) => Promise<Ui
     };
 }
 function from_candid_record_n128(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
+    targetPublishedGraphId: [] | [string];
     buzzCost: bigint;
     summary: {
         hierarchyEdgesToCreate: bigint;
@@ -3129,9 +3138,11 @@ function from_candid_record_n128(_uploadFile: (file: ExternalBlob) => Promise<Ui
         nodesToCreate: bigint;
         nodesToUpdate: bigint;
     };
+    baseExtensionIndex: [] | [bigint];
     edgeOperations: Array<_EdgeOperation>;
     nodeOperations: Array<_NodeOperation>;
 }): {
+    targetPublishedGraphId?: string;
     buzzCost: bigint;
     summary: {
         hierarchyEdgesToCreate: bigint;
@@ -3142,17 +3153,81 @@ function from_candid_record_n128(_uploadFile: (file: ExternalBlob) => Promise<Ui
         nodesToCreate: bigint;
         nodesToUpdate: bigint;
     };
+    baseExtensionIndex?: bigint;
     edgeOperations: Array<EdgeOperation>;
     nodeOperations: Array<NodeOperation>;
 } {
     return {
+        targetPublishedGraphId: record_opt_to_undefined(from_candid_opt_n15(_uploadFile, _downloadFile, value.targetPublishedGraphId)),
         buzzCost: value.buzzCost,
         summary: value.summary,
+        baseExtensionIndex: record_opt_to_undefined(from_candid_opt_n58(_uploadFile, _downloadFile, value.baseExtensionIndex)),
         edgeOperations: from_candid_vec_n108(_uploadFile, _downloadFile, value.edgeOperations),
         nodeOperations: from_candid_vec_n114(_uploadFile, _downloadFile, value.nodeOperations)
     };
 }
-function from_candid_record_n132(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
+function from_candid_record_n130(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
+    edgeOperationCount: bigint;
+    targetPublishedGraphId: [] | [string];
+    buzzCost: bigint;
+    nodeOpsWithAttributesCount: bigint;
+    summary: {
+        hierarchyEdgesToCreate: bigint;
+        edgesToCreate: bigint;
+        edgesToUpdate: bigint;
+        attributesAdded: bigint;
+        sourcesAdded: bigint;
+        nodesToCreate: bigint;
+        nodesToUpdate: bigint;
+    };
+    nodeOpsWithSourcesCount: bigint;
+    perTypeCreates: {
+        lawEntity: bigint;
+        swarm: bigint;
+        interpEntity: bigint;
+        curation: bigint;
+        location: bigint;
+    };
+    baseExtensionIndex: [] | [bigint];
+    nodeOperationCount: bigint;
+}): {
+    edgeOperationCount: bigint;
+    targetPublishedGraphId?: string;
+    buzzCost: bigint;
+    nodeOpsWithAttributesCount: bigint;
+    summary: {
+        hierarchyEdgesToCreate: bigint;
+        edgesToCreate: bigint;
+        edgesToUpdate: bigint;
+        attributesAdded: bigint;
+        sourcesAdded: bigint;
+        nodesToCreate: bigint;
+        nodesToUpdate: bigint;
+    };
+    nodeOpsWithSourcesCount: bigint;
+    perTypeCreates: {
+        lawEntity: bigint;
+        swarm: bigint;
+        interpEntity: bigint;
+        curation: bigint;
+        location: bigint;
+    };
+    baseExtensionIndex?: bigint;
+    nodeOperationCount: bigint;
+} {
+    return {
+        edgeOperationCount: value.edgeOperationCount,
+        targetPublishedGraphId: record_opt_to_undefined(from_candid_opt_n15(_uploadFile, _downloadFile, value.targetPublishedGraphId)),
+        buzzCost: value.buzzCost,
+        nodeOpsWithAttributesCount: value.nodeOpsWithAttributesCount,
+        summary: value.summary,
+        nodeOpsWithSourcesCount: value.nodeOpsWithSourcesCount,
+        perTypeCreates: value.perTypeCreates,
+        baseExtensionIndex: record_opt_to_undefined(from_candid_opt_n58(_uploadFile, _downloadFile, value.baseExtensionIndex)),
+        nodeOperationCount: value.nodeOperationCount
+    };
+}
+function from_candid_record_n134(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
     expiresAt: _Time;
     appPrincipal: Principal;
     displayName: [] | [string];
@@ -3434,6 +3509,7 @@ function from_candid_record_n57(_uploadFile: (file: ExternalBlob) => Promise<Uin
     addedAttributes: bigint;
     extendedAt: _Time;
     extendedBy: Principal;
+    baseExtensionIndex: [] | [bigint];
     addedHierarchyEdges: bigint;
     addedEdges: bigint;
 }): {
@@ -3444,6 +3520,7 @@ function from_candid_record_n57(_uploadFile: (file: ExternalBlob) => Promise<Uin
     addedAttributes: bigint;
     extendedAt: Time;
     extendedBy: Principal;
+    baseExtensionIndex?: bigint;
     addedHierarchyEdges: bigint;
     addedEdges: bigint;
 } {
@@ -3455,6 +3532,7 @@ function from_candid_record_n57(_uploadFile: (file: ExternalBlob) => Promise<Uin
         addedAttributes: value.addedAttributes,
         extendedAt: value.extendedAt,
         extendedBy: value.extendedBy,
+        baseExtensionIndex: record_opt_to_undefined(from_candid_opt_n58(_uploadFile, _downloadFile, value.baseExtensionIndex)),
         addedHierarchyEdges: value.addedHierarchyEdges,
         addedEdges: value.addedEdges
     };
@@ -3843,7 +3921,7 @@ function from_candid_variant_n117(_uploadFile: (file: ExternalBlob) => Promise<U
         update: value.update
     } : value;
 }
-function from_candid_variant_n130(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
+function from_candid_variant_n132(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
     err: {
         kind: _XyzErrKind;
         message: string;
@@ -3934,7 +4012,7 @@ function from_candid_variant_n130(_uploadFile: (file: ExternalBlob) => Promise<U
         ready: from_candid_record_n48(_uploadFile, _downloadFile, value.ready)
     } : value;
 }
-function from_candid_variant_n136(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
+function from_candid_variant_n138(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
     ok: {
         contributions: Array<_CreditedContribution>;
     };
@@ -4258,8 +4336,8 @@ function to_candid_PublishSourceGraphInput_n8(_uploadFile: (file: ExternalBlob) 
 function to_candid_SourceGraphNodeInput_n4(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: SourceGraphNodeInput): _SourceGraphNodeInput {
     return to_candid_record_n5(_uploadFile, _downloadFile, value);
 }
-function to_candid_UserProfile_n133(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: UserProfile): _UserProfile {
-    return to_candid_record_n134(_uploadFile, _downloadFile, value);
+function to_candid_UserProfile_n135(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: UserProfile): _UserProfile {
+    return to_candid_record_n136(_uploadFile, _downloadFile, value);
 }
 function to_candid_UserRole_n6(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: UserRole): _UserRole {
     return value == UserRole.admin ? {
@@ -4282,13 +4360,13 @@ function to_candid_XyzPostInput_n19(_uploadFile: (file: ExternalBlob) => Promise
 function to_candid_XyzRef_n24(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: XyzRef): _XyzRef {
     return to_candid_record_n25(_uploadFile, _downloadFile, value);
 }
-function to_candid_opt_n137(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: Uint8Array | null): [] | [Uint8Array] {
+function to_candid_opt_n139(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: Uint8Array | null): [] | [Uint8Array] {
     return value === null ? candid_none() : candid_some(value);
 }
-function to_candid_opt_n138(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: string | null): [] | [string] {
+function to_candid_opt_n140(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: string | null): [] | [string] {
     return value === null ? candid_none() : candid_some(value);
 }
-function to_candid_record_n134(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
+function to_candid_record_n136(_uploadFile: (file: ExternalBlob) => Promise<Uint8Array>, _downloadFile: (file: Uint8Array) => Promise<ExternalBlob>, value: {
     name: string;
     affiliation?: string;
     socialUrl?: string;

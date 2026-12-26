@@ -12,6 +12,7 @@ type OldExtensionEntry = {
   addedAttributes : Nat;
   addedSources : ?Nat;
   comment : Text;
+  baseExtensionIndex : ?Nat;
 };
 
 type NewExtensionEntry = {
@@ -24,6 +25,7 @@ type NewExtensionEntry = {
   addedAttributes : Nat;
   addedSources : ?Nat;
   comment : Text;
+  baseExtensionIndex : ?Nat;
 };
 
 type OldPublishedSourceGraphMeta = {
@@ -81,6 +83,7 @@ func migration(old : {
         addedAttributes = ext.addedAttributes;
         addedSources = ext.addedSources;
         comment = ext.comment;
+        baseExtensionIndex = ext.baseExtensionIndex;
       }
     });
     migratedGraphs.add(pid, {

@@ -198,6 +198,7 @@ export const ExtensionEntry = IDL.Record({
   'addedAttributes' : IDL.Nat,
   'extendedAt' : Time,
   'extendedBy' : IDL.Principal,
+  'baseExtensionIndex' : IDL.Opt(IDL.Nat),
   'addedHierarchyEdges' : IDL.Nat,
   'addedEdges' : IDL.Nat,
 });
@@ -520,6 +521,7 @@ export const HttpResponse = IDL.Record({
   'status_code' : IDL.Nat16,
 });
 export const PublishPreviewResult = IDL.Record({
+  'targetPublishedGraphId' : IDL.Opt(IDL.Text),
   'buzzCost' : IDL.Int,
   'summary' : IDL.Record({
     'hierarchyEdgesToCreate' : IDL.Nat,
@@ -530,11 +532,13 @@ export const PublishPreviewResult = IDL.Record({
     'nodesToCreate' : IDL.Nat,
     'nodesToUpdate' : IDL.Nat,
   }),
+  'baseExtensionIndex' : IDL.Opt(IDL.Nat),
   'edgeOperations' : IDL.Vec(EdgeOperation),
   'nodeOperations' : IDL.Vec(NodeOperation),
 });
 export const StagedPublishPreview = IDL.Record({
   'edgeOperationCount' : IDL.Nat,
+  'targetPublishedGraphId' : IDL.Opt(IDL.Text),
   'buzzCost' : IDL.Int,
   'nodeOpsWithAttributesCount' : IDL.Nat,
   'summary' : IDL.Record({
@@ -554,6 +558,7 @@ export const StagedPublishPreview = IDL.Record({
     'curation' : IDL.Nat,
     'location' : IDL.Nat,
   }),
+  'baseExtensionIndex' : IDL.Opt(IDL.Nat),
   'nodeOperationCount' : IDL.Nat,
 });
 export const XyzPreviewResult = IDL.Variant({
@@ -1171,6 +1176,7 @@ export const idlFactory = ({ IDL }) => {
     'addedAttributes' : IDL.Nat,
     'extendedAt' : Time,
     'extendedBy' : IDL.Principal,
+    'baseExtensionIndex' : IDL.Opt(IDL.Nat),
     'addedHierarchyEdges' : IDL.Nat,
     'addedEdges' : IDL.Nat,
   });
@@ -1490,6 +1496,7 @@ export const idlFactory = ({ IDL }) => {
     'status_code' : IDL.Nat16,
   });
   const PublishPreviewResult = IDL.Record({
+    'targetPublishedGraphId' : IDL.Opt(IDL.Text),
     'buzzCost' : IDL.Int,
     'summary' : IDL.Record({
       'hierarchyEdgesToCreate' : IDL.Nat,
@@ -1500,11 +1507,13 @@ export const idlFactory = ({ IDL }) => {
       'nodesToCreate' : IDL.Nat,
       'nodesToUpdate' : IDL.Nat,
     }),
+    'baseExtensionIndex' : IDL.Opt(IDL.Nat),
     'edgeOperations' : IDL.Vec(EdgeOperation),
     'nodeOperations' : IDL.Vec(NodeOperation),
   });
   const StagedPublishPreview = IDL.Record({
     'edgeOperationCount' : IDL.Nat,
+    'targetPublishedGraphId' : IDL.Opt(IDL.Text),
     'buzzCost' : IDL.Int,
     'nodeOpsWithAttributesCount' : IDL.Nat,
     'summary' : IDL.Record({
@@ -1524,6 +1533,7 @@ export const idlFactory = ({ IDL }) => {
       'curation' : IDL.Nat,
       'location' : IDL.Nat,
     }),
+    'baseExtensionIndex' : IDL.Opt(IDL.Nat),
     'nodeOperationCount' : IDL.Nat,
   });
   const XyzPreviewResult = IDL.Variant({

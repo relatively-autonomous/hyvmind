@@ -102,6 +102,11 @@ function mapStagedPreview(
     edgeOperationCount: Number(raw.edgeOperationCount),
     nodeOpsWithAttributesCount: Number(raw.nodeOpsWithAttributesCount),
     nodeOpsWithSourcesCount: Number(raw.nodeOpsWithSourcesCount),
+    targetPublishedGraphId: raw.targetPublishedGraphId,
+    baseExtensionIndex:
+      raw.baseExtensionIndex != null
+        ? Number(raw.baseExtensionIndex)
+        : undefined,
   };
 }
 

@@ -73,6 +73,7 @@ type ExtensionEntry__104646688 =
     addedHierarchyEdges : Nat;
     addedNodes : Nat;
     addedSources : ?Nat;
+    baseExtensionIndex : ?Nat;
     comment : Text;
     extendedAt : Time__900049286;
     extendedBy : Principal;
@@ -183,6 +184,7 @@ type OldExtensionEntry__793963754 =
     addedHierarchyEdges : Nat;
     addedNodes : Nat;
     addedSources : ?Nat;
+    comment : Text;
     extendedAt : Int;
     extendedBy : Principal;
     extendedByName : Text
@@ -192,6 +194,7 @@ type OldPublishedSourceGraphMeta__170235303 =
     artworkDataUrl : ?Text;
     attributeCount : Nat;
     authors : [Text];
+    comment : Text;
     creator : Principal;
     creatorName : Text;
     edgeCount : Nat;

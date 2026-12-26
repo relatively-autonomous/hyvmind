@@ -96,6 +96,8 @@ export interface PublishPreviewResult {
     sourcesToCreate: number;
   };
   buzzCost: number;
+  targetPublishedGraphId?: string;
+  baseExtensionIndex?: number;
 }
 
 export interface StagedPublishPreview {
@@ -120,6 +122,8 @@ export interface StagedPublishPreview {
   edgeOperationCount: number;
   nodeOpsWithAttributesCount: number;
   nodeOpsWithSourcesCount: number;
+  targetPublishedGraphId?: string;
+  baseExtensionIndex?: number;
 }
 
 export interface ContentVersionInfo {

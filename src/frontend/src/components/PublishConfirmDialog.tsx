@@ -278,6 +278,19 @@ export default function PublishConfirmDialog({
             </div>
           )}
 
+          {/* Extension lineage */}
+          {previewResult.targetPublishedGraphId && (
+            <div
+              className="px-3 py-2 border border-dashed border-border text-xs text-muted-foreground"
+              data-ocid="publish_dialog.extension_lineage"
+            >
+              Appends to an existing published graph
+              {previewResult.baseExtensionIndex != null &&
+                ` — forks Extension #${previewResult.baseExtensionIndex + 1}`}
+              .
+            </div>
+          )}
+
           {/* Summary */}
           <div
             className="px-3 py-2 border border-dashed border-border text-xs text-muted-foreground space-y-0.5"

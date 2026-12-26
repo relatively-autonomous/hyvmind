@@ -97,6 +97,7 @@ actor {
     addedAttributes : Nat;
     addedSources : ?Nat;
     comment : Text;
+    baseExtensionIndex : ?Nat;
   };
 
   type PublishedSourceGraphMeta = {
@@ -445,6 +446,8 @@ actor {
       sourcesAdded : Nat;
     };
     buzzCost : Int;
+    targetPublishedGraphId : ?Text;
+    baseExtensionIndex : ?Nat;
   };
 
   type PublishCommitResult = {
@@ -483,6 +486,8 @@ actor {
     edgeOperationCount : Nat;
     nodeOpsWithAttributesCount : Nat;
     nodeOpsWithSourcesCount : Nat;
+    targetPublishedGraphId : ?Text;
+    baseExtensionIndex : ?Nat;
   };
 
   type StagedNodeOpsPage = {
@@ -1089,6 +1094,56 @@ actor {
       case (?s) { Nat.fromText(s) };
       case (null) { null };
     };
+  };
+
+  func noteMatchedExistingNode(
+    nodeId : NodeId,
+    publishedGraphId : ?Text,
+    matched : Set.Set<NodeId>
+  ) {
+    switch (publishedGraphId) {
+      case (?pid) {
+        if (belongsToPublishedGraph(nodeId, pid)) { matched.add(nodeId) };
+      };
+      case (null) {};
+    };
+  };
+
+  // Highest extension index among nodes copied from an existing published
+  // graph that were created by one of its extensions. "Created ..." entries
+  // only: edge contributions reuse the source node id and must not count.
+  func computeBaseExtensionIndex(
+    publishedGraphId : Text,
+    matched : Set.Set<NodeId>
+  ) : ?Nat {
+    let existingExtCount = switch (publishedSourceGraphs.get(publishedGraphId)) {
+      case (?meta) { meta.extensionLog.size() };
+      case (null) { 0 };
+    };
+    var base : ?Nat = null;
+    if (existingExtCount > 0) {
+      switch (graphContributionList.get(publishedGraphId)) {
+        case (?entries) {
+          for (entry in entries.values()) {
+            if (matched.contains(entry.nodeId) and entry.description.startsWith(#text "Created ")) {
+              switch (contributionExtensionIndex(entry.id)) {
+                case (?idx) {
+                  if (idx < existingExtCount) {
+                    base := switch (base) {
+                      case (null) { ?idx };
+                      case (?cur) { if (idx > cur) { ?idx } else { ?cur } };
+                    };
+                  };
+                };
+                case (null) {};
+              };
+            };
+          };
+        };
+        case (null) {};
+      };
+    };
+    base;
   };
 
   func migrateGraphContributions(graphId : Text) {
@@ -2669,6 +2724,7 @@ actor {
               addedAttributes = attributeCount;
               addedSources = ?sourcesCount;
               comment = "";
+              baseExtensionIndex = null;
             };
             let authors = if (meta.authors.find(func(a : Text) : Bool { a == creatorName }) == null) {
               Array.tabulate(meta.authors.size() + 1, func(i : Nat) : Text {
@@ -2689,7 +2745,7 @@ actor {
             ignore bumpPublishedGraphRevision(existingPid);
             let metrics = switch (publishedGraphBuzzMetrics.get(existingPid)) {
               case (?m) { m };
-              case (null) { { cumulativeBuzzSpent = 0; extensionCount = 0 } };
+              case (null) { { cumulativeBuzzSpent = 0; extensionCount = meta.extensionLog.size() } };
             };
             publishedGraphBuzzMetrics.add(existingPid, {
               cumulativeBuzzSpent = metrics.cumulativeBuzzSpent + resolved.cost;
@@ -3967,6 +4023,7 @@ actor {
     let locationIndex = buildLocationIndex();
     let lawTokenIndex = buildLawTokenIndex();
     let interpTokenIndex = buildInterpTokenIndex();
+    let matchedExistingNodes = Set.empty<NodeId>();
 
     // Separate nodes by type
     let curationNodes = input.nodes.filter(func(n : SourceGraphNodeInput) : Bool { n.nodeType == "curation" });
@@ -3985,6 +4042,7 @@ actor {
       };
       switch (foundId) {
         case (?existingId) {
+          noteMatchedExistingNode(existingId, publishedGraphId, matchedExistingNodes);
           nameToId.add(node.name, existingId);
           nameToId.add(fullPath, existingId);
           simpleToFullPath.add(node.name, fullPath);
@@ -4104,6 +4162,7 @@ actor {
       };
       switch (foundId) {
         case (?existingId) {
+          noteMatchedExistingNode(existingId, publishedGraphId, matchedExistingNodes);
           nameToId.add(node.name, existingId);
           nameToId.add(fullPath, existingId);
           simpleToFullPath.add(node.name, fullPath);
@@ -4222,6 +4281,7 @@ actor {
       };
       switch (foundId) {
         case (?existingId) {
+          noteMatchedExistingNode(existingId, publishedGraphId, matchedExistingNodes);
           nameToId.add(node.name, existingId);
           nameToId.add(fullPath, existingId);
           simpleToFullPath.add(node.name, fullPath);
@@ -4340,6 +4400,7 @@ actor {
       };
       switch (foundId) {
         case (?existingId) {
+          noteMatchedExistingNode(existingId, publishedGraphId, matchedExistingNodes);
           nameToId.add(node.name, existingId);
           nameToId.add(fullPath, existingId);
           simpleToFullPath.add(node.name, fullPath);
@@ -4458,6 +4519,7 @@ actor {
       };
       switch (foundId) {
         case (?existingId) {
+          noteMatchedExistingNode(existingId, publishedGraphId, matchedExistingNodes);
           nameToId.add(node.name, existingId);
           nameToId.add(fullPath, existingId);
           simpleToFullPath.add(node.name, fullPath);
@@ -4649,6 +4711,11 @@ actor {
     // ── Compute hierarchy edges ──────────────────────────────────────────────
     hierarchyEdgesToCreate := nodesToCreate - curationsToCreate;
 
+    let baseExtensionIndex = switch (publishedGraphId) {
+      case (?pid) { computeBaseExtensionIndex(pid, matchedExistingNodes) };
+      case (null) { null };
+    };
+
     // ── Early exit check ─────────────────────────────────────────────────────
     if (nodesToCreate == 0 and edgesToCreate == 0) {
       return {
@@ -4664,6 +4731,8 @@ actor {
           sourcesAdded = 0;
         };
         buzzCost = 0;
+        targetPublishedGraphId = publishedGraphId;
+        baseExtensionIndex;
       };
     };
 
@@ -4688,6 +4757,8 @@ actor {
         sourcesAdded;
       };
       buzzCost;
+      targetPublishedGraphId = publishedGraphId;
+      baseExtensionIndex;
     };
   };
 
@@ -4777,6 +4848,7 @@ actor {
     let locationIndex = buildLocationIndex();
     let lawTokenIndex = buildLawTokenIndex();
     let interpTokenIndex = buildInterpTokenIndex();
+    let matchedExistingNodes = Set.empty<NodeId>();
 
     // ── Early extension detection (before node processing) ──────────────────────
     var earlyPublishedId : ?Text = null;
@@ -4812,8 +4884,8 @@ actor {
       var extIndex : Nat = 0;
       switch (earlyPublishedId) {
         case (?pid) {
-          switch (publishedGraphBuzzMetrics.get(pid)) {
-            case (?m) { extIndex := m.extensionCount };
+          switch (publishedSourceGraphs.get(pid)) {
+            case (?meta) { extIndex := meta.extensionLog.size() };
             case (null) {};
           };
         };
@@ -4870,6 +4942,7 @@ actor {
       };
       switch (foundId) {
         case (?existingId) {
+          noteMatchedExistingNode(existingId, earlyPublishedId, matchedExistingNodes);
           // Update existing: merge attributes
           let curationExistingAttrs = switch (foundCuration) { case (?c) { c.customAttributes }; case (null) { [] } };
           let mergedAttrs = switch (foundCuration) {
@@ -4997,6 +5070,7 @@ actor {
 
       switch (foundId) {
         case (?existingId) {
+          noteMatchedExistingNode(existingId, earlyPublishedId, matchedExistingNodes);
           let swarmExistingAttrs = switch (foundSwarm) { case (?s) { s.customAttributes }; case (null) { [] } };
           let swarmExistingSources = switch (foundSwarm) { case (?s) { s.sources }; case (null) { [] } };
           let swarmChanged = hasActualChanges(swarmExistingAttrs, node.attributes) or hasSourceChanges(swarmExistingSources, node.sources);
@@ -5132,6 +5206,7 @@ actor {
 
       switch (foundId) {
         case (?existingId) {
+          noteMatchedExistingNode(existingId, earlyPublishedId, matchedExistingNodes);
           let locExistingAttrs = switch (foundLocation) { case (?l) { l.customAttributes }; case (null) { [] } };
           let locExistingSources = switch (foundLocation) { case (?l) { l.sources }; case (null) { [] } };
           let locChanged = hasActualChanges(locExistingAttrs, node.attributes) or hasSourceChanges(locExistingSources, node.sources);
@@ -5263,6 +5338,7 @@ actor {
 
       switch (foundId) {
         case (?existingId) {
+          noteMatchedExistingNode(existingId, earlyPublishedId, matchedExistingNodes);
           let ltExistingAttrs = switch (foundLawToken) { case (?lt) { lt.customAttributes }; case (null) { [] } };
           let ltExistingSources = switch (foundLawToken) { case (?lt) { lt.sources }; case (null) { [] } };
           let ltChanged = hasActualChanges(ltExistingAttrs, node.attributes) or hasSourceChanges(ltExistingSources, node.sources);
@@ -5395,6 +5471,7 @@ actor {
 
       switch (foundId) {
         case (?existingId) {
+          noteMatchedExistingNode(existingId, earlyPublishedId, matchedExistingNodes);
           let itExistingAttrs = switch (foundIt) { case (?it) { it.customAttributes }; case (null) { [] } };
           let itExistingSources = switch (foundIt) { case (?it) { it.sources }; case (null) { [] } };
           let contentChanged = switch (foundIt) {
@@ -5698,6 +5775,10 @@ actor {
               addedAttributes = attributesAdded;
               addedSources = ?sourcesAdded;
               comment = publishComment;
+              baseExtensionIndex = switch (earlyPublishedId) {
+                case (?pid) { computeBaseExtensionIndex(pid, matchedExistingNodes) };
+                case (null) { null };
+              };
             };
             let newAuthors = if (existingMeta.authors.find<Text>(func (a) { a == extendedByName }) == null) {
               Array.tabulate(existingMeta.authors.size() + 1, func (i) {
@@ -5718,7 +5799,7 @@ actor {
             ignore bumpPublishedGraphRevision(pid);
             let existingMetrics = switch (publishedGraphBuzzMetrics.get(pid)) {
               case (?m) { m };
-              case (null) { { cumulativeBuzzSpent = 0; extensionCount = 0 } };
+              case (null) { { cumulativeBuzzSpent = 0; extensionCount = existingMeta.extensionLog.size() } };
             };
             publishedGraphBuzzMetrics.add(pid, {
               cumulativeBuzzSpent = existingMetrics.cumulativeBuzzSpent + publishCost;
@@ -6162,6 +6243,8 @@ actor {
           edgeOperationCount = result.edgeOperations.size();
           nodeOpsWithAttributesCount = withAttrs;
           nodeOpsWithSourcesCount = withSources;
+          targetPublishedGraphId = result.targetPublishedGraphId;
+          baseExtensionIndex = result.baseExtensionIndex;
         }
       };
     };
@@ -7498,6 +7581,7 @@ actor {
         ("addedAttributes", jsonNat(ext.addedAttributes)),
         ("addedSources", switch (ext.addedSources) { case (null) { jsonNull() }; case (?n) { jsonNat(n) } }),
         ("comment", jsonText(ext.comment)),
+        ("baseExtensionIndex", switch (ext.baseExtensionIndex) { case (null) { jsonNull() }; case (?n) { jsonNat(n) } }),
       ]));
     };
     let authorEntries = List.empty<Text>();

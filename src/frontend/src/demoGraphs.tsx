@@ -262,8 +262,8 @@ const contract: GraphData = {
   sources: [],
 };
 
-type DemoExtensionEntry = ExtensionEntry & {
-  baseExtensionIndex?: number | null;
+type DemoExtensionEntry = Omit<ExtensionEntry, "baseExtensionIndex"> & {
+  baseExtensionIndex?: bigint;
 };
 
 // Runtime demo-only lineage until the backend records it on ExtensionEntry.
@@ -284,7 +284,7 @@ const metas: PublishedSourceGraphMeta[] = [
     sourcesCount: 3n,
     extensionLog: [
       extensionEntry({
-        baseExtensionIndex: null,
+        baseExtensionIndex: undefined,
         extendedAt: at("2026-09-22T14:30:00Z"),
         extendedBy: creator,
         extendedByName: "Maya Chen",
@@ -296,7 +296,7 @@ const metas: PublishedSourceGraphMeta[] = [
         comment: "Added strait transit regime and UNCLOS Art. 38 notes.",
       }),
       extensionEntry({
-        baseExtensionIndex: 0,
+        baseExtensionIndex: 0n,
         extendedAt: at("2026-09-25T09:15:00Z"),
         extendedBy: creator,
         extendedByName: "Ravi Patel",
@@ -308,7 +308,7 @@ const metas: PublishedSourceGraphMeta[] = [
         comment: "Linked COLREGs lookout duty to collision zones.",
       }),
       extensionEntry({
-        baseExtensionIndex: null,
+        baseExtensionIndex: undefined,
         extendedAt: at("2026-09-30T16:45:00Z"),
         extendedBy: creator,
         extendedByName: "Demo Author",
@@ -320,7 +320,7 @@ const metas: PublishedSourceGraphMeta[] = [
         comment: "Clarified innocent passage exception.",
       }),
       extensionEntry({
-        baseExtensionIndex: 0,
+        baseExtensionIndex: 0n,
         extendedAt: at("2026-10-04T11:20:00Z"),
         extendedBy: creator,
         extendedByName: "Maya Chen",
@@ -348,7 +348,7 @@ const metas: PublishedSourceGraphMeta[] = [
     sourcesCount: 0n,
     extensionLog: [
       extensionEntry({
-        baseExtensionIndex: null,
+        baseExtensionIndex: undefined,
         extendedAt: at("2026-09-24T13:10:00Z"),
         extendedBy: creator,
         extendedByName: "Demo Author",

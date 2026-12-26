@@ -68,7 +68,7 @@ interface VersionItem {
 }
 
 interface LineageExtensionEntry {
-  baseExtensionIndex?: number | null;
+  baseExtensionIndex?: number | bigint | null;
 }
 
 function laneColor(lane: number): LaneColor {
@@ -81,15 +81,17 @@ function readBaseExtensionIndex(
 ): number | null {
   const raw = (entry as typeof entry & LineageExtensionEntry)
     .baseExtensionIndex;
+  if (raw === null || raw === undefined) return null;
+  const numeric = typeof raw === "bigint" ? Number(raw) : raw;
   if (
-    typeof raw !== "number" ||
-    !Number.isInteger(raw) ||
-    raw < 0 ||
-    raw >= extensionIndex
+    typeof numeric !== "number" ||
+    !Number.isSafeInteger(numeric) ||
+    numeric < 0 ||
+    numeric >= extensionIndex
   ) {
     return null;
   }
-  return raw;
+  return numeric;
 }
 
 export default function VersionGitGraph({
@@ -186,6 +188,16 @@ export default function VersionGitGraph({
         viewBox={`0 0 ${graphWidth} ${totalHeight}`}
         fill="none"
       >
+        <line
+          x1={LANE_START_X}
+          y1={rowDotY(0)}
+          x2={LANE_START_X}
+          y2={rowDotY(items.length - 1)}
+          stroke={MAIN_COLOR.line}
+          strokeWidth={2.5}
+          strokeLinecap="round"
+        />
+
         {items
           .filter((item) => item.kind === "extension")
           .map((item) => {
@@ -195,6 +207,21 @@ export default function VersionGitGraph({
             const x = LANE_START_X + item.lane * LANE_GAP;
             const y = rowDotY(item.row);
             const color = laneColor(item.lane);
+            if (item.parentRow === 0) {
+              // Fork from Core starts on the Core trunk at the extension's row.
+              return (
+                <line
+                  key={`edge-${item.key}`}
+                  x1={parentX}
+                  y1={y}
+                  x2={x}
+                  y2={y}
+                  stroke={color.line}
+                  strokeWidth={2.5}
+                  strokeLinecap="round"
+                />
+              );
+            }
             if (parentX === x) {
               return (
                 <line
