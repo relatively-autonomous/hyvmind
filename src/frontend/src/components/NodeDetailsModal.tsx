@@ -220,10 +220,10 @@ export default function NodeDetailsModal({
               <div className="border border-dashed border-border divide-y divide-dashed divide-border">
                 {ownAttrs.map(([key, value]) => (
                   <div key={key} className="flex gap-2 px-2 py-1 text-xs">
-                    <span className="text-muted-foreground shrink-0 min-w-0 break-words">
+                    <span className="text-muted-foreground shrink-0 max-w-[45%] break-words">
                       {key}
                     </span>
-                    <span className="text-foreground/80 ml-auto text-right break-words">
+                    <span className="text-foreground/80 ml-auto min-w-0 flex-1 text-right break-words [overflow-wrap:anywhere]">
                       {typeof value === "string" ? (
                         <LinkifiedText text={value} />
                       ) : (
@@ -251,7 +251,7 @@ export default function NodeDetailsModal({
                     >
                       {key}
                     </span>
-                    <span className="text-foreground break-words min-w-0">
+                    <span className="text-foreground break-words min-w-0 flex-1 [overflow-wrap:anywhere]">
                       <LinkifiedText text={value} />
                     </span>
                   </div>
@@ -271,15 +271,17 @@ export default function NodeDetailsModal({
               <p className="text-xs text-muted-foreground italic">(none)</p>
             ) : (
               <div className="space-y-1">
-                {node.sources.map((s, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: flat list, no stable key
-                  <div key={i} className="text-xs break-words">
+                {node.sources.map((s) => (
+                  <div
+                    key={`${s.name}-${s.url}`}
+                    className="text-xs min-w-0 break-words [overflow-wrap:anywhere]"
+                  >
                     {s.url ? (
                       <a
                         href={s.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-foreground/80 underline hover:text-foreground transition-colors"
+                        className="text-foreground/80 underline hover:text-foreground transition-colors [overflow-wrap:anywhere]"
                       >
                         {s.name}
                       </a>
@@ -302,14 +304,14 @@ export default function NodeDetailsModal({
                 {inheritedSources.map((s) => (
                   <div
                     key={`${s.name}-${s.url}`}
-                    className="text-xs text-foreground break-words min-w-0"
+                    className="text-xs text-foreground break-words min-w-0 [overflow-wrap:anywhere]"
                   >
                     {s.url ? (
                       <a
                         href={s.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="underline hover:text-primary transition-colors"
+                        className="underline hover:text-primary transition-colors [overflow-wrap:anywhere]"
                       >
                         {s.name}
                       </a>

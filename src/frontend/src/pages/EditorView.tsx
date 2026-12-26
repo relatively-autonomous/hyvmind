@@ -986,7 +986,7 @@ export default function EditorView() {
   const handleOpenCheckAvailable = useCallback(() => {
     if (releaseProgress) return;
     const requestId = ++releaseCheckRequestRef.current;
-    const initial: ReleaseCheckOption[] = RELEASE_REPOS.map((repo) => ({
+    const initial: ReleaseCheckOption[] = RELEASE_REPOS.map(({ repo }) => ({
       repo,
       status: "loading",
     }));
@@ -996,7 +996,7 @@ export default function EditorView() {
 
     void (async () => {
       const results = await Promise.all(
-        RELEASE_REPOS.map(async (repo): Promise<ReleaseCheckOption> => {
+        RELEASE_REPOS.map(async ({ repo }): Promise<ReleaseCheckOption> => {
           try {
             const release = await fetchLatestRelease(repo);
             return { repo, status: "ready", release };

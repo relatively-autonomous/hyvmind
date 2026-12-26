@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { getReleaseRepoConfig } from "@/config/releaseRepos";
 import type { LatestRelease } from "@/utils/githubReleases";
 import { Loader2 } from "lucide-react";
 
@@ -73,6 +74,12 @@ export function CheckAvailableDialog({
           {options.map((option) => {
             const release = option.release;
             const isReady = option.status === "ready" && !!release;
+            const repoConfig = getReleaseRepoConfig(option.repo);
+            const repoDisplayName = repoConfig?.displayName ?? option.repo;
+            const rowTitle =
+              repoConfig?.displayName && isReady && release
+                ? `${repoDisplayName} (${release.tag})`
+                : repoDisplayName;
             return (
               <div
                 key={option.repo}
@@ -96,10 +103,13 @@ export function CheckAvailableDialog({
                 <div className="min-w-0 flex-1">
                   <label
                     htmlFor={`release-repo-${option.repo}`}
-                    className="block text-xs text-foreground break-all"
+                    className="block text-xs text-foreground break-words"
                   >
-                    {option.repo}
+                    {rowTitle}
                   </label>
+                  <p className="text-[10px] text-muted-foreground break-all">
+                    {option.repo}
+                  </p>
                   {option.status === "loading" && (
                     <p className="text-[10px] text-muted-foreground mt-0.5">
                       checking latest release…
@@ -112,12 +122,29 @@ export function CheckAvailableDialog({
                   )}
                   {isReady && release && (
                     <p className="text-[10px] text-muted-foreground mt-0.5 break-all">
-                      {release.releaseName} · {release.zipName}
+                      {release.zipName}
                       {release.zipSize > 0
                         ? ` · ${formatBytes(release.zipSize)}`
                         : ""}
                     </p>
                   )}
+                  {isReady &&
+                    release &&
+                    (repoConfig?.links?.length ?? 0) > 0 && (
+                      <div className="flex flex-col gap-0.5 mt-1">
+                        {(repoConfig?.links ?? []).map((link) => (
+                          <a
+                            key={link.href}
+                            href={link.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[10px] text-muted-foreground hover:text-foreground underline underline-offset-2 w-fit"
+                          >
+                            {link.text}
+                          </a>
+                        ))}
+                      </div>
+                    )}
                 </div>
               </div>
             );
